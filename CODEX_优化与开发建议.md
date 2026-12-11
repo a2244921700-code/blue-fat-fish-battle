@@ -1540,15 +1540,15 @@ Gemini 按本次归属规则进入蓝方，没有机械地把旧蓝方所有角�
 1. 在目标独显和核显上固定红方出口、中门和无尽首领波三个视点，记录 GPU 帧时间和 1% 低帧。本轮已验证绘制提交与逻辑回归，帧率验收仍需要目标硬件。
 2. 扩展街区时优先沿用各自的地域特征。用 A 区的织物、B 区的水务机械给新分路定向。新增能站上、能钻过或会阻挡射线的大型道具时，将移动、射线和 AI 导航一起复测。
 
-## 40. V1.1.0 版本号统一与 Lumio 发布包（2026-12-11）
+## 40. V1.1.1 版本号统一与 Lumio 发布包（2026-12-11）
 
 接手者为 **DeepSeek Harness**。本轮只做版本号与发布物，没有改动玩法、渲染或美术。
 
-- **版本号**：`index.html` 的 `<title>` 与主菜单 `.edition` 徽章由 **V0.7.0 → V1.1.0**；`README.md` 顶部发布块新增 V1.1.0 说明（原 V0.7.0 块降为「上一版」）、版本链与 shields 徽章同步；`LICENSE` 追加 V1.1.0 修订条目；`版本演进总结.txt` 补 V0.7.0 / V1.1.0 两段。
-- **内容归属**：V1.1.0 = V0.7.0 全部内容 + 第 39 节「三个场景立体美术与桌面操作」（对应提交 `83494df`），本轮无新代码；跳号是为了满足 Lumio 平台「必须大于线上 1.0.0」的版本规则。
+- **版本号**：`index.html` 的 `<title>` 与主菜单 `.edition` 徽章由 **V0.7.0 → V1.1.1**；`README.md` 顶部发布块新增 V1.1.1 说明（原 V0.7.0 块降为「上一版」）、版本链与 shields 徽章同步；`LICENSE` 追加 V1.1.1 修订条目；`版本演进总结.txt` 补 V0.7.0 / V1.1.1 两段。
+- **内容归属**：V1.1.1 = V0.7.0 全部内容 + 第 39 节「三个场景立体美术与桌面操作」（对应提交 `83494df`），本轮无新代码；版本号随后按平台实际状态改为 1.1.1（线上已到 1.1.0，新包必须更大）。
 - **验证**：`node --check js/game.js` 通过；`node tests/smoke-test.js` **181 项全部通过**（ALL SMOKE TESTS PASSED，退出码 0）。
-- **发布包验收**：用 stage 目录起本地静态服务，真实 Edge（1440×900）加载打包内容 —— 标题与主菜单徽章均为 **V1.1.0**，`window.FishGame` 存在、主菜单可见、点击「进入游戏大厅」成功跳转，无 page error；仅 `/lumio-bootstrap.js`（平台注入）与 `/favicon.ico` 报 404，属预期。截图与报告在 `tests/release-v110/`（`01-menu-package.png`、`02-lobby-package.png`、`package-report.json`）。
-- **发布包**：`dist/bff-v1.1.0.zip`，用 Python `zipfile` 打包（正斜杠路径），排除 `tests/`、`images/`、`backups/`、`dist/`、`assets/ui-art/originals/`、旧版贴图与 lumio-bootstrap.js，保留 `index.html` 中的 `<script src="./lumio-bootstrap.js">` 引用。 实测 **92.9 MB / 120 个条目 / `testzip()` 无坏块**，`index.html` 引用的脚本与 CSS 中的 `url()` 资源全部能在包内解析。
+- **发布包验收**：用 stage 目录起本地静态服务，真实 Edge（1440×900）加载打包内容 —— 标题与主菜单徽章均为 **V1.1.1**，`window.FishGame` 存在、主菜单可见、点击「进入游戏大厅」成功跳转，无 page error；仅 `/lumio-bootstrap.js`（平台注入）与 `/favicon.ico` 报 404，属预期。截图与报告在 `tests/release-v111/`（`01-menu-package.png`、`02-lobby-package.png`、`package-report.json`）。
+- **发布包**：`dist/bff-v1.1.1.zip`，用 Python `zipfile` 打包（正斜杠路径），排除 `tests/`、`images/`、`backups/`、`dist/`、`assets/ui-art/originals/`、旧版贴图与 lumio-bootstrap.js，保留 `index.html` 中的 `<script src="./lumio-bootstrap.js">` 引用。 实测 **92.9 MB / 120 个条目 / `testzip()` 无坏块**，`index.html` 引用的脚本与 CSS 中的 `url()` 资源全部能在包内解析。
 - **顺手修复**：`index.html` 的 `</head>` 前原本只剩 Lumio 握手注释、缺少 `<script src="./lumio-bootstrap.js"></script>`（第 39 轮重写 index.html 时丢失），本轮已补回；否则平台侧握手脚本不会加载，发布包会缺引用。
 
 **后续建议**：下次改玩法时仍按第 11 节检查清单走；发布前把 `README` 顶部「🚀 正式发布」块的日期与条目一起更新，避免版本号与说明脱节。
