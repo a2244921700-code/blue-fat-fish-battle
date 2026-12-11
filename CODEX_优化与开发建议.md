@@ -1548,5 +1548,6 @@ Gemini 按本次归属规则进入蓝方，没有机械地把旧蓝方所有角�
 - **内容归属**：V1.1.0 = V0.7.0 全部内容 + 第 39 节「三个场景立体美术与桌面操作」（对应提交 `83494df`），本轮无新代码；跳号是为了满足 Lumio 平台「必须大于线上 1.0.0」的版本规则。
 - **验证**：`node --check js/game.js` 通过；`node tests/smoke-test.js` **181 项全部通过**（ALL SMOKE TESTS PASSED，退出码 0）。
 - **发布包**：`dist/bff-v1.1.0.zip`，用 Python `zipfile` 打包（正斜杠路径），排除 `tests/`、`images/`、`backups/`、`dist/`、`assets/ui-art/originals/`、旧版贴图与 lumio-bootstrap.js，保留 `index.html` 中的 `<script src="./lumio-bootstrap.js">` 引用。
+- **顺手修复**：`index.html` 的 `</head>` 前原本只剩 Lumio 握手注释、缺少 `<script src="./lumio-bootstrap.js"></script>`（第 39 轮重写 index.html 时丢失），本轮已补回；否则平台侧握手脚本不会加载，发布包会缺引用。
 
 **后续建议**：下次改玩法时仍按第 11 节检查清单走；发布前把 `README` 顶部「🚀 正式发布」块的日期与条目一起更新，避免版本号与说明脱节。
