@@ -1,0 +1,32 @@
+{
+ "version": "1.1.1",
+ "versionOk": true,
+ "loadMs": 17766,
+ "info": {
+  "title": "3D射击 · 蓝色肥鱼大作战 V1.1.1",
+  "edition": "V1.1.1",
+  "hasGame": true,
+  "canvas": true,
+  "canvasW": 1440,
+  "menuVisible": true,
+  "errorBar": ""
+ },
+ "lobby": {
+  "ok": true,
+  "id": "btn-start"
+ },
+ "consoleErrors": [
+  "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)",
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ],
+ "pageErrors": [],
+ "failedRequests": [
+  "/lumio-bootstrap.js :: net::ERR_ABORTED"
+ ],
+ "badResponses": [
+  "404 /lumio-bootstrap.js",
+  "404 /favicon.ico",
+  "404 /favicon.ico"
+ ]
+}
