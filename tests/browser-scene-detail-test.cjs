@@ -4,7 +4,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const OUT=path.join(__dirname,'scene-detail-results');fs.mkdirSync(OUT,{recursive:true});
+const OUT=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'scene-detail-results');fs.mkdirSync(OUT,{recursive:true});
 (async()=>{
   const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
   try{
@@ -13,7 +13,7 @@ const OUT=path.join(__dirname,'scene-detail-results');fs.mkdirSync(OUT,{recursiv
     page.on('console',m=>{if(m.type()==='error'&&/THREE|shader|WebGL/i.test(m.text()))errors.push(m.text());});
     await page.goto(process.env.FISH_TEST_URL||'http://127.0.0.1:8123/');
     await page.waitForFunction(()=>window.FishGame&&FishGame.__debug.isFishReady());
-    await page.click('#btn-start');await page.click('#btn-level-desert');
+    await page.click('#btn-start');await page.click('#btn-mode-endless');await page.click('#btn-map-desert');
     await page.waitForFunction(()=>FishGame.__debug.getSceneStats().envBuilt&&document.getElementById('loading-overlay').classList.contains('hidden'));
     await page.evaluate(()=>{const d=FishGame.__debug;d.enterFallback();d.clearCovers();d.setState('paused');});
     await page.addStyleTag({content:'#fallback-hint,#notice-pop,#env-title {visibility:hidden!important;}'});
@@ -26,6 +26,19 @@ const OUT=path.join(__dirname,'scene-detail-results');fs.mkdirSync(OUT,{recursiv
     });
     assert.equal(models.invalid,0,'新增几何不得有 NaN/Infinity');assert(models.detail.parts>1000,'应实际构建丰富模型部件');
     assert(models.detail.triangles>50000,'必须包含立体细节');assert(models.stats.renderCalls<420,'固定出生视角控制 draw call 预算');
+    const distribution=await page.evaluate(()=>{
+      const d=FishGame.__debug;
+      for(let i=0;i<72;i++){
+        d.respawnCovers();const covers=d.getRandomCovers();
+        if(covers.length<5||covers.length>9)return false;
+        for(const [j,c] of covers.entries()){
+          if(Math.abs(c.x)<3.19||covers.slice(0,j).some(p=>Math.hypot(c.x-p.x,c.z-p.z)<6.98))return false;
+          if([[0,40],[-38,-30],[38,-30],[0,-22],[30,30]].some(([x,z])=>Math.hypot(c.x-x,c.z-z)<5.98))return false;
+        }
+      }
+      d.clearCovers();return true;
+    });
+    assert(distribution,'随机掩体须留出中央通路并避开出生区');
     const paths=[];
     for(const [name,x,z,yaw,axis,direction] of [
       ['南门',0,12,0,'z',-1],['北门',0,-12,Math.PI,'z',1],

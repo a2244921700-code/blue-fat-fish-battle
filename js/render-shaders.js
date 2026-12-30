@@ -152,7 +152,8 @@ void main(){
 var burstFragment=`
 varying vec3 vColor;varying float vAlpha;uniform float uWestern;
 void main(){
-  vec2 p=gl_PointCoord*2.-1.;float shape=abs(p.x)+abs(p.y);
+  vec2 p=gl_PointCoord*2.-1.;
+  float shape=abs(p.x)+abs(p.y)+uWestern*.55*abs(p.x*p.y);
   if(shape>=1.||vAlpha<=.001)discard;
   vec3 color=shape>mix(.76,.63,uWestern)?mix(vColor,vec3(.035,.045,.09),.72):shape<.30?mix(vColor,vec3(1.),.65):vColor;
   gl_FragColor=vec4(color,vAlpha*(1.-smoothstep(.90,1.,shape)));
@@ -166,16 +167,20 @@ void main(){
  vec2 p=vUv*2.-1.;float r=length(p),a=atan(p.y,p.x);vec3 c=uColor;float opacity=uAlpha;
  vec3 ink=vec3(.035,.045,.075);
  if(uShape<.5){
-   float boundary=.79+.09*cos(a*5.)+.035*cos(a*9.+.7);
+   float boundary=.81+.085*cos(a*5.+.7)+.039*cos(a*9.+.7);
    if(r>boundary)discard;
    float lit=clamp(.55-p.x*.25+p.y*.37,0.,1.);
    float band=mix(.56+.27*smoothstep(.35,.38,lit)+.28*smoothstep(.69,.72,lit),.56+.55*smoothstep(.48,.51,lit),uWestern);
-   c=uColor*band;c=mix(c,mix(uColor*.35,ink,mix(.35,.7,uWestern)),smoothstep(boundary-mix(.055,.09,uWestern),boundary-.025,r));
+   vec2 dots=fract(gl_FragCoord.xy/5.)-.5;
+   float printShadow=(1.-smoothstep(.16,.24,length(dots)))*(1.-smoothstep(.23,.49,lit));
+   c=uColor*band*(1.-printShadow*.26);
+   c+=uColor*.18*step(.72,lit)*smoothstep(.44,.69,r);
+   c=mix(c,mix(uColor*.35,ink,mix(.35,.7,uWestern)),smoothstep(boundary-mix(.055,.09,uWestern),boundary-.025,r));
    opacity*=1.-smoothstep(boundary-.018,boundary,r);
  }else if(uShape<1.5){
-   float boundary=.47+.39*pow(abs(cos(a*4.)),9.);
+   float boundary=.41+.415*pow(abs(cos(a*4.)),10.)+.1*cos(a*3.+.7)+.056*cos(a*7.);
    if(r>boundary)discard;
-   c=r<boundary*.38?mix(uColor,vec3(1.),.8):uColor;
+   c=r<boundary*.41?mix(uColor,vec3(1.),.88):mix(uColor*.72,uColor,step(r,boundary*.67));
    c=mix(c,mix(ink,uColor,.2),smoothstep(boundary-mix(.06,.10,uWestern),boundary-.025,r));
    opacity*=1.-smoothstep(boundary-.015,boundary,r);
  }else if(uShape<2.5){
@@ -202,6 +207,10 @@ void main(){
  if(vSeed>165.)heat*=.25;
  vec3 flame=mix(vec3(.65,.055,.009),vec3(2.2,1.05,.20),band);
  vec3 c=mix(ash,flame,heat);
+ float volume=1.-smoothstep(.26,.41,light);
+ vec2 cell=fract(gl_FragCoord.xy/5.)-.5;
+ c*=1.-.19*volume*(1.-smoothstep(.15,.24,length(cell)));
+ c+=vec3(.37,.18,.06)*smoothstep(.69,.94,r)*heat*(1.-volume);
  c=mix(c,vec3(.07,.075,.13),smoothstep(boundary-.055,boundary-.025,r)*.46);
  float edge=1.-smoothstep(boundary-.035,boundary,r);
  gl_FragColor=vec4(c,uFade*edge*.88);

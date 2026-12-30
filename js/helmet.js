@@ -26,6 +26,8 @@ function attach(rig){
  helmet.matrix.fromArray(IRON_BOWL_MANIFEST.mount.matrix_column_major).decompose(helmet.position,helmet.quaternion,helmet.scale);
  // PseudoClaude's front hair curl needs a wider shell while retaining the rim height.
  if(rig.characterId==='claude_fake'){helmet.scale.x*=1.12;helmet.scale.z*=1.18;helmet.position.y-=rim*helmet.scale.y*.14;helmet.scale.y*=1.14;}
+ // 让碗沿落在白龙眉毛上方，留出头顶呆毛和一对龙角的空间。
+ if(rig.characterId==='gpt'){helmet.position.set(0,.164,-.076);helmet.scale.set(.87,1.01,.88);}
  head.add(helmet);return helmet;
 }
 window.FishHelmet={load:load,parse:parse,create:create,attach:attach,ready:function(){return !!asset;}};

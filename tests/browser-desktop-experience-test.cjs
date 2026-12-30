@@ -15,7 +15,12 @@ if(out)fs.mkdirSync(out,{recursive:true});
     const page=await browser.newPage({viewport:{width:1440,height:900}});
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error'&&/WebGLProgram|shader/i.test(m.text()))errors.push(m.text());});
-    page.on('requestfailed',r=>{if(r.failure()?.errorText!=='net::ERR_ABORTED')errors.push(r.url()+' '+r.failure()?.errorText);});
+    page.on('requestfailed',r=>{
+      const reason=r.failure()?.errorText;
+      // Lumio 握手脚本由平台注入，本地双击没有这个文件，仍检查所有游戏自有资源。
+      if(url.startsWith('file:')&&r.url()===new URL('lumio-bootstrap.js',url).href&&reason==='net::ERR_FILE_NOT_FOUND')return;
+      if(reason!=='net::ERR_ABORTED')errors.push(r.url()+' '+reason);
+    });
     // Drive gameplay at a deterministic fixed step after normal loading has finished.
     await page.addInitScript(()=>{const raf=requestAnimationFrame;window.requestAnimationFrame=cb=>raf(t=>{if(!window.freezeSimulation)cb(t);});});
     async function lobby(){await page.goto(url);await page.click('#btn-start');}
@@ -24,6 +29,19 @@ if(out)fs.mkdirSync(out,{recursive:true});
       await page.evaluate(()=>{window.freezeSimulation=true;window.d=FishGame.__debug;d.enterFallback();d.setState('playing');window.step=n=>{for(let i=0;i<n;i++)d.update(1/60);};step(8);d.renderFrame();});
     }
     async function shot(name){if(out)await page.screenshot({path:path.join(out,name+'.png')});}
+    async function verifyArt(mode,expected){
+      const stats=await page.evaluate(()=>{
+        const names=new Set(),maps=new Set();let invalid=0;
+        d.getCamera().parent.traverse(o=>{
+          const name=o.userData.blenderModel;if(!name)return;
+          names.add(name);maps.add(o.material.map);
+          if(!o.geometry.attributes.color||!o.geometry.attributes.uv||!o.material.map?.image?.width||!o.material.vertexColors)invalid++;
+          if(o.isInstancedMesh&&!o.instanceMatrix.array.every(Number.isFinite))invalid++;
+        });
+        return {names:[...names],atlas:maps.size,invalid};
+      });
+      check(mode+' 使用 Blender 立体场景、顶点色和单张纹理图集',stats.atlas===1&&!stats.invalid&&expected.every(n=>stats.names.includes(n)));
+    }
     await lobby();await page.selectOption('#lobby-deploy-team','red');await page.click('#lobby-edit-head');
     check('大厅直接打开红方头部槽位',await page.locator('#inv-slot-dialog[open][data-team=red]').count()===1);
     await page.click('.inv-choice[data-item="iron-rice-bowl"]');
@@ -33,7 +51,10 @@ if(out)fs.mkdirSync(out,{recursive:true});
     await page.selectOption('#lobby-deploy-team','blue');
     check('红蓝阵营的头部配装独立',(await page.textContent('#lobby-head'))==='未佩戴');
     await page.click('#lobby-edit-primary');
-    check('候选武器并列显示三项枪械数据',await page.locator('#inv-slot-choices .inv-choice-specs').count()===2);
+    check('三把主武器逐一显示伤害、射速和换弹数据',await page.evaluate(()=>['rifle','sniper','lmg'].every(id=>{
+      const values=document.querySelectorAll('#inv-slot-choices .inv-choice[data-item="'+id+'"] .inv-choice-specs span b');
+      return values.length===3&&[...values].every(el=>Number(el.textContent)>0);
+    })));
     await page.keyboard.press('Escape');await page.click('#inv-filter-all');
     for(const [width,height] of [[1440,900],[1280,720]]){
       await page.setViewportSize({width,height});
@@ -51,6 +72,7 @@ if(out)fs.mkdirSync(out,{recursive:true});
     await lobby();await page.selectOption('#lobby-deploy-team','red');
     check('刷新后恢复阵营配装',/铁饭碗/.test(await page.textContent('#lobby-head')));
     await page.setViewportSize({width:1440,height:900});await page.click('#btn-pvp-mode');await play();await page.keyboard.down('m');
+    await verifyArt('对战',['GateCrown','RoyalArchivolt','KioskIndigo','KioskSaffron','Basin','Screen','OrchardBay']);
     check('对战部署期间可展开北向图并显示所在区',await page.locator('#field-map').isVisible()&&/南区/.test(await page.textContent('#field-location')));
     check('玩家双脚落在部署地面并朝向开阔出口',await page.evaluate(()=>{
       const p=d.getPlayer(),eye=p.pos.clone();eye.y+=1.25;
@@ -78,6 +100,7 @@ if(out)fs.mkdirSync(out,{recursive:true});
     check('暂停时释放全图并开放指南',await page.locator('#field-map').isHidden()&&await page.locator('#btn-pause-guide').isVisible());
     await page.click('#btn-pause-guide');check('暂停指南包含三个模式的新操作',/切换左肩/.test(await page.textContent('#controls-dialog'))&&await page.locator('#controls-dialog').isVisible());
     await page.keyboard.press('Escape');await page.evaluate(()=>{window.freezeSimulation=false;});await page.click('#btn-pause-menu');await page.click('#btn-mode-endless');await page.click('#btn-map-desert');await play();
+    await verifyArt('无尽',['Lighthouse','OutpostArch','LotusFountain','LotusPad','TeaStall']);
     check('无尽开局波次与准备操作可见',await page.locator('#endless-wave-action').isVisible());
     check('无尽实机隐藏两个调试路牌',await page.evaluate(()=>{const signs=[];d.getCamera().parent.traverse(o=>{if(o.userData.debugMapSign)signs.push(o);});return signs.length===2&&signs.every(s=>!s.visible);}));
     await page.keyboard.press('n');await page.evaluate(()=>step(9));const live=await page.evaluate(()=>({wave:d.getWave().number,label:document.getElementById('endless-wave-title').textContent,phase:d.getWave().state}));
@@ -90,11 +113,12 @@ if(out)fs.mkdirSync(out,{recursive:true});
     await page.evaluate(()=>{step(280);d.renderFrame();});check('首领实际出现且场内航标同步',await page.evaluate(()=>!!d.getBossVariant()&&d.getWave().state==='boss'&&document.getElementById('endless-wave-title').textContent==='首领战'));
     await shot('endless-boss');
     await lobby();await page.click('#btn-mode-campaign');await page.click('#btn-story-1');await play();
-    const shoulder=await page.evaluate(()=>{const r=d.getStory().runtime;for(let i=0;i<7;i++)r.advance();const p=d.getPlayer();p.pos.set(-5.2,0,1.5);p.yaw=-Math.PI/2;step(8);return d.getCamera().position.z-p.pos.z;});
+    await verifyArt('剧情',['HarbourDoor','CoveSofa','TideBed','TideMobile','CanalNight','FamilyTable']);
+    const shoulder=await page.evaluate(()=>{const p=d.getPlayer();p.pos.set(-5.2,0,1.5);p.yaw=-Math.PI/2;step(8);return d.getCamera().position.z-p.pos.z;});
     await page.keyboard.press('q');await page.evaluate(()=>step(45));
     check('Q 平滑换肩，摄像机位于角色另一侧',await page.evaluate(first=>first*(d.getCamera().position.z-d.getPlayer().pos.z)<0,shoulder));
     check('剧情隐藏战斗地图与波次 HUD',await page.locator('#endless-wave').isHidden()&&await page.locator('#field-map').isHidden());
-    check('浏览器无脚本、着色器或资源加载错误',errors.length===0);
+    check('浏览器无脚本、着色器或游戏资源加载错误',errors.length===0);
     if(out)fs.writeFileSync(path.join(out,'checks.json'),JSON.stringify({checks,errors},null,2));
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

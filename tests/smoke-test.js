@@ -119,8 +119,9 @@ THREE.WebGLRenderer=function(options){const r=new MockRenderer(options);r.render
 (0, eval)(fs.readFileSync(path.join(GAME_DIR, 'assets', 'fish-texture.js'), 'utf8'));
 (0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', 'art.js'), 'utf8'));
 (0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', 'scene-detail.js'), 'utf8'));
+(0,eval)(fs.readFileSync(path.join(GAME_DIR,'assets/equipment/tideglass.js'),'utf8'));
 (0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', 'combat-art.js'), 'utf8'));
-['radiation.js','bomber-fx.js'].forEach(file=>(0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', file), 'utf8')));
+['endless-nav.js','tide-run.js','tide-boss.js','radiation.js','bomber-fx.js'].forEach(file=>(0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', file), 'utf8')));
 ['weapon-rules.js','sniper-cycle.js','player-physics.js','actor-collision.js','fps-locomotion.js','fps-layout.js','fps-height-nav.js','fps-ai.js'].forEach(file=>(0,eval)(fs.readFileSync(path.join(GAME_DIR,'js',file),'utf8')));
 (0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', 'fps-art.js'), 'utf8'));
 ['player-physics.js','grenade-physics.js','tactical-grenades.js','map-surfaces.js','fps-map-detail.js','fps-map.js'].forEach(file=>(0, eval)(fs.readFileSync(path.join(GAME_DIR, 'js', file), 'utf8')));
@@ -378,7 +379,7 @@ dbg.spawnBoss();
 check('Boss 生成(15发血量)', dbg.getBoss() !== null && dbg.getBoss().hp === 15,
   dbg.getBoss() ? String(dbg.getBoss().hp) : 'null');
 check('Boss 血条显示', els['boss-bar-wrap'].style.display === 'block');
-check('Boss 名称显示', els['boss-name'].textContent === '超级蓝色大肥鱼');
+check('Boss 名称显示', els['boss-name'].textContent === '潮汐领主 · 逐浪');
 check('Boss 生成后战斗曲淡入启动', dbg.getBgmInfo().bossTempo === 1, 'tempo=' + dbg.getBgmInfo().bossTempo);
 check('Boss 血条显示数值(15/15)', els['boss-hp-cur'].textContent === '15' && els['boss-hp-max'].textContent === '15',
   els['boss-hp-cur'].textContent + '/' + els['boss-hp-max'].textContent);
@@ -586,7 +587,7 @@ if (dbg.getState() !== 'playing') dbg.setState('playing');
 // ---- 远程射手鱼 ----
 dbg.clearCovers();   // 清空每局随机掩体：避免随机布局挡住射手鱼视线导致其丢失目标
 const shooter = dbg.spawnShooter(0, 20);     // 玩家 (0,40) 前方 20 米（子弹飞行 2.2s）
-shooter.state = 'chase'; shooter.lostTimer = 0;
+shooter.state = 'chase'; shooter.lostTimer = 0; shooter.seeCheckTimer=0; shooter.fireTimer=.15;
 for (const fz of dbg.getEnemies()) {
   if (fz !== shooter && fz.alive) {
     fz.mesh.position.set(-43, fz.baseY, -43);
@@ -599,12 +600,12 @@ if (dbg.getState() !== 'playing') dbg.setState('playing');
 advance(1.2);
 check('射手鱼每秒发射2发子弹', dbg.getFishBullets().length >= 2,
   'bullets=' + dbg.getFishBullets().length);
-advance(1.0);   // 推进 1 米需 0.23s
-const zFirst = shooter.mesh.position.z;
 advance(1.0);
-const zSecond = shooter.mesh.position.z;
-check('射手鱼只向玩家推进1米后站桩', zFirst > 20.5 && zFirst < 22 && Math.abs(zSecond - zFirst) < 0.1,
-  'z1=' + zFirst.toFixed(2) + ' z2=' + zSecond.toFixed(2));
+const firstPost=shooter.mesh.position.clone();
+advance(1.0);
+const lastPost=shooter.mesh.position.clone();
+check('射手主动接近并横向换位',firstPost.z>20.5&&firstPost.distanceTo(lastPost)>.35&&Math.abs(lastPost.x)>.2,
+  'from='+firstPost.toArray()+' to='+lastPost.toArray());
 // 子弹验证：远距站桩弹幕，子弹飞行 ~2s 后命中，每发 7~12 点
 dbg.setHp(100);
 if (dbg.getState() !== 'playing') dbg.setState('playing');
@@ -622,7 +623,7 @@ for (const fm of dbg.getEnemies()) {
 const melee = dbg.getEnemies().find(e => e.alive && !e.ranged);
 if (melee) {
   melee.mesh.position.set(0, melee.baseY, 30);
-  melee.state = 'chase';
+  melee.state = 'chase'; melee.seeCheckTimer=0; melee.waitTimer=0; melee.tidePath=null;
   melee.lostTimer = 0;
   dbg.getPlayer().pos.set(0, 0, 40);
   dbg.setHp(100);
@@ -639,9 +640,10 @@ if (dbg.getState() !== 'playing') dbg.setState('playing');
 const chaser = fishes.find(f => f.alive);
 chaser.ranged = false;                       // 强制近战（射手不近战，会干扰本断言）
 if (chaser.gunMesh) chaser.gunMesh.visible = false;
+chaser.waitTimer=0; chaser.tidePath=null; dbg.clearProjectiles();
 chaser.seeCheckTimer = 0.01;                 // 立即触发发现检测（可能被 inertEnemies 冻结过）
 for (const fc of fishes) {
-  if (fc !== chaser && fc.alive) { fc.mesh.position.set(26, fc.baseY, 26); fc.state = 'patrol'; fc.lostTimer = 0; }
+  if (fc !== chaser && fc.alive) { fc.mesh.position.set(26, fc.baseY, 26); fc.state = 'patrol'; fc.lostTimer = 0; fc.seeCheckTimer = 9999; }
 }
 dbg.setHp(100);
 chaser.mesh.position.set(0, chaser.baseY, 30); // 玩家出生 (0,40)，距离 10 米可发现
@@ -692,7 +694,7 @@ if (fw) {
     }
   }
   fw.mesh.position.set(5, fw.baseY, 0);   // 建筑内部
-  fw.state = 'chase'; fw.lostTimer = 0;
+  fw.state = 'chase'; fw.lostTimer = 0; fw.seeCheckTimer=0; fw.waitTimer=0; fw.tidePath=null;
   dbg.getPlayer().pos.set(5, 0, 40);      // 玩家在建筑南侧（中间隔实体墙 x=5 非门洞）
   dbg.setHp(100);
   if (dbg.getState() !== 'playing') dbg.setState('playing');
@@ -910,7 +912,7 @@ dbg.simulateGrowth();
 dbg.spawnBoss();
 dbg.getBoss().mesh.position.set(0, 3, 15);
 advance(0.05);
-check('Boss血条数值随成长变化(20/20)', els['boss-hp-cur'].textContent === '20' && els['boss-hp-max'].textContent === '20',
+check('第二只轮换为冲锋形态，血量为成长值 20 × 1.15', dbg.getBoss().mode==='charge' && els['boss-hp-cur'].textContent === '23' && els['boss-hp-max'].textContent === '23',
   els['boss-hp-cur'].textContent + '/' + els['boss-hp-max'].textContent);
 dbg.setBossHp(1);
 dbg.shootOnce();

@@ -11,9 +11,9 @@ try{
  const url=process.env.FISH_TEST_URL||'http://127.0.0.1:8123/';await page.goto(url);await page.waitForFunction(()=>window.FishGame);await page.click('#btn-start');await page.click('#btn-inventory');
  const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('bff_loadout_v1')));
  let lo=await saved();check('旧通用存档迁移为两套独立配置，已有头盔不丢失',lo.version===2&&lo.loadouts.red.helmet==='iron-rice-bowl'&&lo.loadouts.blue.helmet==='iron-rice-bowl');
- check('右侧同时显示两队七个位置，头部只有一个位置',await page.locator('.inv-team-column').count()===2&&await page.locator('.inv-loadout-slot').count()===14&&await page.locator('#inv-slot-blue-head').count()===1);
+ check('右侧同时显示两队八个位置，头部只有一个位置',await page.locator('.inv-team-column').count()===2&&await page.locator('.inv-loadout-slot').count()===16&&await page.locator('#inv-slot-blue-head').count()===1);
  check('手雷和护盾显示配发或拾取说明，不开放虚假配装',await page.locator('#inv-slot-red-grenade').isDisabled()&&await page.locator('#inv-slot-blue-shield').isDisabled());
- await page.click('#inv-slot-blue-primary');check('点主武器只弹出两把主武器',await page.locator('#inv-slot-dialog').isVisible()&&await page.locator('#inv-slot-choices button').count()===2&&await page.locator('#inv-slot-choices [data-item="pistol"]').count()===0);
+ await page.click('#inv-slot-blue-primary');check('点主武器只弹出三把主武器',await page.locator('#inv-slot-dialog').isVisible()&&await page.locator('#inv-slot-choices button').count()===3&&await page.locator('#inv-slot-choices [data-item="pistol"]').count()===0);
  await page.click('#inv-slot-choices [data-item="sniper"]');lo=await saved();check('蓝方换狙击枪，红方仍为步枪',lo.loadouts.blue.primary==='sniper'&&lo.loadouts.red.primary==='rifle');
  check('选择即关闭弹窗并将焦点还给原槽位',await page.locator('#inv-slot-dialog').isVisible()===false&&await page.evaluate(()=>document.activeElement.id==='inv-slot-blue-primary'));
  await page.click('#inv-slot-red-secondary');await page.click('#inv-slot-choices [data-item="fishpistol"]');lo=await saved();check('红方副武器更改不影响蓝方',lo.loadouts.red.secondary==='fishpistol'&&lo.loadouts.blue.secondary==='pistol');
@@ -22,7 +22,7 @@ try{
  await page.click('#inv-slot-choices [data-item="tactical-goggles"]');lo=await saved();check('蓝方护目镜替换头盔，红方头盔保持',!lo.loadouts.blue.helmet&&lo.loadouts.blue.goggles==='tactical-goggles'&&lo.loadouts.red.helmet==='iron-rice-bowl');
  await page.click('#inv-slot-blue-head');await page.click('#inv-slot-choices [data-item="none"]');lo=await saved();check('清空头部仅作用于选中的阵营',!lo.loadouts.blue.helmet&&!lo.loadouts.blue.goggles&&lo.loadouts.red.helmet==='iron-rice-bowl');
  await page.click('#inv-slot-blue-head');await page.click('#inv-slot-choices [data-item="tactical-goggles"]');
- await page.click('#inv-slot-blue-skin');check('蓝方角色槽只显示可用真Claude',JSON.stringify(await page.locator('#inv-slot-choices button').evaluateAll(es=>es.map(e=>e.dataset.item)))==='["claude_true"]');
+ await page.click('#inv-slot-blue-skin');check('蓝方角色槽可选真Claude和GPT娘',JSON.stringify(await page.locator('#inv-slot-choices button').evaluateAll(es=>es.map(e=>e.dataset.item)))==='["claude_true","gpt"]');
  await page.keyboard.press('Escape');check('Esc只关闭选择窗，仓库仍在',!(await page.locator('#inv-slot-dialog').isVisible())&&await page.locator('#inventory-overlay').isVisible());
  await page.click('#inv-slot-red-skin');check('红方角色槽只显示deepseek与伪Claude',await page.locator('#inv-slot-choices button').count()===2&&await page.locator('#inv-slot-choices [data-item="claude_fake"]').count()===1);await page.click('#inv-slot-choices [data-item="claude_fake"]');
  await page.locator('#inventory-overlay .shell-page').evaluate(e=>e.scrollTop=0);

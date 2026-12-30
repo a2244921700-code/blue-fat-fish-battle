@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>3D射击 · 蓝色肥鱼大作战 V1.1.1</title>
+<title>3D射击 · 蓝色肥鱼大作战 V1.2.0</title>
 <script>
 /* 全局错误条：任何未捕获的运行错误都会显示在屏幕底部，便于排查 */
 window.addEventListener('error', function (e) {
@@ -697,6 +697,9 @@ window.addEventListener('load', function () {
 <link rel="preload" as="image" href="assets/ui-art/menu-sandwatch-cast.webp">
 <!-- Lumio 平台握手脚本：由平台在部署时注入，不要打进 ZIP -->
 <script src="./lumio-bootstrap.js"></script>
+<link rel="stylesheet" href="css/arcade.css">
+<link rel="stylesheet" href="css/chapter.css">
+<link rel="stylesheet" href="css/foundry.css">
 </head>
 <body>
 <canvas id="game-canvas"></canvas>
@@ -755,6 +758,7 @@ window.addEventListener('load', function () {
   <div id="killfeed"></div>
   <div id="scoreboard" class="hidden">
     <div class="sb-title">歼灭战 · 第 <span id="sb-round">1</span> 回合</div>
+    <div class="sb-title flag-title">夺旗战 · 七局四胜</div>
     <div class="sb-cols">
       <div class="sb-team red">
         <div class="sb-head">红队 <span id="sb-red-score">0</span></div>
@@ -775,13 +779,17 @@ window.addEventListener('load', function () {
   <div id="pvp-status"></div>
   <div id="pvp-radar-key">● 队友　◇ 目击情报　按住 M 全图</div>
   <section id="field-map" hidden aria-label="战术地图"><header><div><small>红蓝歼灭战</small><h2>沙海双城</h2></div><b id="field-location"></b></header><canvas id="field-map-canvas" width="640" height="640" aria-label="北向在上，队友位置和最近目击情报"></canvas><footer><span>▲ 自己　● 队友　◇ 最近目击（3 秒）</span><span>松开 <kbd>M</kbd> 收起</span></footer></section>
-  <section id="endless-wave" hidden aria-label="波次状态"><div><strong id="endless-wave-title"></strong><span id="endless-wave-count"></span></div><div class="wave-track"><i id="endless-wave-fill"></i></div><small id="endless-wave-action" hidden>按 <kbd>N</kbd> 提前迎战</small></section>
+  <section id="endless-wave" hidden aria-label="波次状态"><div><strong id="endless-wave-title"></strong><span id="endless-wave-count"></span></div><div class="wave-track"><i id="endless-wave-fill"></i></div><small id="endless-wave-action" hidden>按 <kbd>N</kbd> 提前迎战</small>
+    <section id="tide-task" hidden><div><strong id="tide-purpose"></strong><span id="tide-charge"></span></div>
+      <p id="tide-rule"></p><div class="tide-meter"><i id="tide-fill"></i></div>
+      <div class="tide-ability"><kbd>Q</kbd><b>退潮</b><span id="tide-action"></span></div>
+    </section></section>
   <div id="dialog-box">
     <div class="dialog-speaker"></div>
     <div class="dialog-text"></div>
   </div>
   <div id="weapon-pickup" class="hidden" hidden role="status"></div>
-  <div id="tip-bar">WASD 移动 · <b>1 主武器 / 2 副武器 / 3 近战 / 4 手雷</b> · 左键射击 · <b>右键匕首重击</b> · R 换弹 · 手持手雷松开左键投掷 · F 拾取补弹 · G 丢枪 · I 技能面板 · 空格跳跃 · Esc 暂停</div>
+  <div id="tip-bar"><span><kbd>WASD</kbd> 移动</span><span><kbd>1–4</kbd> 切换装备</span><span><kbd>Q</kbd> 退潮</span><span><kbd>N</kbd> 跳过休整</span><span><kbd>I</kbd> 技能</span><span><kbd>Esc</kbd> 暂停与指南</span></div>
   <div id="minimap"><canvas id="minimap-canvas" width="210" height="210"></canvas></div>
 </div>
 
@@ -799,7 +807,7 @@ window.addEventListener('load', function () {
 </div>
 
 <div id="boss-bar-wrap">
-  <div id="boss-name">超级蓝色大肥鱼<span id="boss-hp-text"><b id="boss-hp-cur">15</b> / <span id="boss-hp-max">15</span></span></div>
+  <div id="boss-name">潮汐领主 · 逐浪<span id="boss-hp-text"><b id="boss-hp-cur">15</b> / <span id="boss-hp-max">15</span></span></div>
   <div id="boss-bar"><div id="boss-fill"></div></div>
 </div>
 <div id="pvp-respawn" class="hidden"><span>重新部署</span><b>4</b><span>秒</span><small>返回己方基地</small></div>
@@ -840,12 +848,12 @@ window.addEventListener('load', function () {
 <!-- 主菜单 -->
 <div id="menu-overlay" class="overlay ui-home" aria-label="游戏开始菜单">
   <div class="home-shell">
-    <header class="home-top"><div class="game-mark"><span class="mark-cross" aria-hidden="true">✦</span> BLUE FISH <span class="edition">V1.1.1</span></div><span class="local-status"><i></i> 本地游戏 · 离线可玩</span></header>
+    <header class="home-top"><div class="game-mark"><span class="mark-cross" aria-hidden="true"><svg viewBox="0 0 80 55" fill="currentColor" width="54" aria-hidden="true"><path d="M2 18Q17 4 39 13Q53 22 62 18Q56 13 58 2Q67 4 70 10Q74 7 80 8Q79 21 69 23Q62 50 29 49Q8 48 2 18Z"/><path fill="#0a1930" d="M11 26Q17 40 37 40Q31 34 30 30Q43 37 54 33Q42 48 25 44Q13 41 11 26M21 21l7-1-1 4-6 1Z"/><path d="M20 6l-6-4 3-2 6 5m7 0 3-5 4 2-5 5z"/></svg></span> BLUE FISH <span class="edition">V1.2.0</span></div><span class="local-status"><i></i> 本地游戏 · 离线可玩</span></header>
     <main class="home-content">
       <div class="eyebrow"><span></span> SANDWATCH / 沙海哨站</div>
-      <h1>蓝色肥鱼<span>大作战<span class="title-dot">.</span></span></h1>
+      <h1>蓝色肥鱼<span>大作战<span class="title-dot">!</span></span></h1>
       <p class="home-intro">在沙海中集结，向胜利进发。</p>
-      <div class="home-mode-note"><span>红蓝歼灭战</span><i></i><span>无尽生存</span><i></i><span>最多 16 v 16</span></div>
+      <div class="home-mode-note"><span>歼灭战 · 夺旗战</span><i></i><span>无尽 · 剧情</span><i></i><span>最多 16 v 16</span></div>
       <button id="btn-start" class="deploy-btn home-start"><span><small>READY WHEN YOU ARE</small>进入游戏大厅</span><span class="btn-arrow" aria-hidden="true">↗</span></button>
       <nav class="home-links" aria-label="主菜单功能"><button id="btn-achievements">成就</button><button id="btn-settings-menu">设置</button><button id="btn-menu-help" data-open-help>操作指南</button><button id="btn-quit">退出</button></nav>
       <div id="best-records" class="home-records hidden"><span>无尽纪录</span><b id="best-score">0</b><span>分 / <b id="best-time">0:00</b></span><span class="record-extra">连杀 <b id="best-combo">—</b> · 阶段 <b id="best-stage">1</b> · 波次 <b id="best-wave">0</b> · Boss <b id="best-boss">0</b></span></div>
@@ -866,11 +874,23 @@ window.addEventListener('load', function () {
       <section class="lobby-modes" aria-label="选择游戏模式">
         <div class="eyebrow">PLAY / 选择行动</div>
         <h1>选择游戏模式</h1>
-        <article class="featured-mode"><div class="mode-kicker"><span class="status-pill">推荐模式</span></div><h2>红蓝歼灭战</h2><p>协同推进，争夺每一条战线。<br>耗尽对手的共享复活额度，赢下回合。</p><div class="mode-specs"><span>6–16 人 / 队</span><span>4 秒复活</span><span>先赢 4 回合</span></div><label class="deploy-team">出战阵营<select id="lobby-deploy-team" data-deploy-team><option value="blue">蓝方</option><option value="red">红方</option></select></label><button class="deploy-btn" id="btn-pvp-mode"><span>快速出战<small>8v8 · 标准难度 · 使用仓库装备</small></span><span class="btn-arrow" aria-hidden="true">↗</span></button><button class="mode-room-link" id="btn-mode-pvp">自定义房间 <span aria-hidden="true">→</span></button></article>
+        <article class="featured-mode">
+          <div class="rules-picker" role="group" aria-label="对战规则">
+            <button data-rules="elimination" id="btn-rule-elimination" aria-pressed="true"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 4l7 2 17 17-6 6L6 12zm30 0-7 2-7 7 6 6 7-7zM3 26l4-4 11 11-4 4-4-4-6 5-2-2 5-6zm34 0-4-4-11 11 4 4 4-4 6 5 2-2-5-6zM10 22l4 4 5-5-4-4z"/></svg>歼灭战</button>
+            <button data-rules="conquest" id="btn-rule-conquest" aria-pressed="false"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 3h4v34H5zm6 3c10-7 16 6 26-1l-4 10 4 9c-10 7-17-6-26 1z"/></svg>夺旗战</button>
+          </div>
+          <div class="deploy-summary" aria-live="polite"><h2 id="deploy-title">红蓝歼灭战</h2><p id="deploy-goal">耗尽对手复活额度，先赢 4 回合获胜。</p></div>
+          <div class="deploy-fields">
+            <label>队伍规模<select id="lobby-size"><option value="6">6 v 6</option><option selected value="8">8 v 8</option><option value="12">12 v 12</option><option value="16">16 v 16</option></select></label>
+            <label>出战阵营<select id="lobby-deploy-team" data-deploy-team><option value="blue">蓝方</option><option value="red">红方</option></select></label>
+          </div>
+          <button class="deploy-btn" id="btn-pvp-mode"><span>快速出战<small id="deploy-specs">8v8 · 标准难度 · 每队 24 额度</small></span><span class="btn-arrow" aria-hidden="true">↗</span></button>
+          <button class="mode-room-link" id="btn-mode-pvp">自定义房间 <span aria-hidden="true">→</span></button>
+        </article>
         <button class="mode-card endless-card" id="btn-mode-endless"><span class="mode-icon endless-icon" aria-hidden="true">∞</span><span><b>无尽生存</b><small>沙海哨站 · 波次生存</small></span><span class="mode-arrow" aria-hidden="true">→</span></button>
-        <button class="mode-card" id="btn-mode-campaign"><span class="mode-icon story-icon" aria-hidden="true"></span><span><b>剧情模式</b><small id="lobby-story-progress">第一幕 · 白饭与消息</small></span><span class="mode-arrow" aria-hidden="true">→</span></button>
+        <button class="mode-card" id="btn-mode-campaign"><span class="mode-icon story-icon" aria-hidden="true"></span><span><b>剧情模式</b><small id="lobby-story-progress">第一幕 · 失真的求救</small></span><span class="mode-arrow" aria-hidden="true">→</span></button>
       </section>
-      <div class="lobby-stage" aria-hidden="true"><div class="stage-caption"><span>THE OUTPOST</span><b>沙海哨站</b></div></div>
+      <div class="lobby-stage" aria-hidden="true"><div class="stage-caption"><span>SANDWATCH  /  01</span><b>沙海双城</b></div></div>
       <aside class="lobby-side">
         <section class="side-card loadout-card"><div class="side-card-heading"><h2>出战配置</h2><span id="lobby-kit-team"></span></div>
           <button id="lobby-edit-skin" class="loadout-portrait" data-lobby-slot="skin" aria-haspopup="dialog"><img id="lobby-hero-img" alt=""><span><b id="lobby-skin-name">真·Claude娘</b><small>更换角色 ›</small></span></button>
@@ -878,6 +898,7 @@ window.addEventListener('load', function () {
           <button id="lobby-edit-secondary" class="loadout-line" data-lobby-slot="secondary" aria-haspopup="dialog"><span>副武器</span><b id="lobby-sidearm"></b><i>›</i></button>
           <button id="lobby-edit-melee" class="loadout-line" data-lobby-slot="melee" aria-haspopup="dialog"><span>近战</span><b>匕首</b><i>›</i></button>
           <button id="lobby-edit-head" class="loadout-line" data-lobby-slot="head" aria-haspopup="dialog"><span>头部</span><b id="lobby-head"></b><i>›</i></button>
+          <button id="lobby-edit-chest" class="loadout-line" data-lobby-slot="chest" aria-haspopup="dialog"><span>胸部</span><b id="lobby-chest"></b><i>›</i></button>
           <button id="btn-inventory" class="outline-btn">打开仓库 <span aria-hidden="true">→</span></button></section>
         <section class="side-card lobby-record-card"><div class="side-card-heading"><h2>无尽最佳</h2><span>RECORD</span></div><div class="lobby-record-main"><b id="side-best-score">0</b><span>历史最高分</span></div><div class="record-pair"><div><b id="side-best-time">0:00</b><span>最长存活</span></div><div><b id="side-best-combo">—</b><span>最高连杀</span></div></div></section>
       </aside>
@@ -888,39 +909,48 @@ window.addEventListener('load', function () {
 
 <!-- 剧情模式 · 章节选择 -->
 <div id="story-hud" hidden>
-  <section class="story-objectives"><span class="story-eyebrow">营救克劳德 · 第一章 / 幕一</span><h2>白饭与消息</h2><p data-story-objective></p>
-    <ol><li data-story-step>收起白饭</li><li data-story-step>回到客厅</li><li data-story-step>等待空隙</li><li data-story-step>悄悄出门</li></ol>
+  <section class="story-objectives"><span class="story-eyebrow"></span><h2></h2><p data-story-objective></p><ol></ol></section>
+  <div class="story-alert" data-story-alert hidden><span>正在被识别 · 离开视野</span><div><i data-story-alert-fill></i></div></div>
+  <div id="ch-hurt"></div><div id="ch-aim" hidden></div>
+  <div id="ch-mark" hidden></div><div id="ch-extra"></div>
+  <div id="ch-toast" role="status" hidden></div>
+  <div id="works-radio" hidden></div><div id="works-danger" hidden></div>
+  <section id="works-panel" aria-label="七号厂终端" hidden></section>
+  <section id="ch-tune" hidden><small>个人电台　 /　 紧急频段</small><h3>找出藏在杂音里的呼救声</h3><canvas width="620" height="112"></canvas><b></b><p>A / D 调整频率　·　F 接收　·　Esc 返回</p></section>
+  <section id="ch-waybill" hidden>
+    <small>冷链港　 /　 今晚的派车单</small>
+    <h3>哪一辆车载了 Claude？</h3>
+    <p>录音里说「七号线，最后一车」。实验表上有两名受试者。</p>
+    <div>
+      <article><b>07　/　常规</b><strong>21:40</strong><span>食堂配送<br>保温箱 × 12</span></article>
+      <article><b>07　/　加班</b><strong>23:18</strong><span>北库收货<br>低温舱 × 2</span></article>
+      <article><b>04　/　加班</b><strong>23:32</strong><span>码头调度<br>低温舱 × 2</span></article>
+    </div>
+    <p data-verdict aria-live="polite"></p><footer>A / D 选择　 ·　 F 核对　 ·　 Esc 返回</footer>
   </section>
-  <div class="story-alert" data-story-alert hidden><span>他好像看见你了…</span><div><i data-story-alert-fill></i></div></div>
+  <div id="ch-status"><strong></strong><div><i></i></div><small></small></div>
+  <div id="ch-ammo"></div><div id="ch-drive" hidden></div>
+  <section id="ch-bag" hidden><div class="ch-pouch"><header><div><small>营救克劳德　 /　 随身装备</small><h2>行 动 背 包</h2></div><button data-close>返回　B</button></header><div class="ch-cards"></div><div class="ch-description"></div><footer>方向键选择　·　回车使用或装配　·　也可点击物品　·　背包开启时游戏暂停</footer></div></section>
   <div class="story-prompt" data-story-prompt hidden></div>
   <div class="story-fade" data-story-fade></div>
-  <section class="story-dialog" data-story-dialog hidden aria-live="polite"><strong data-story-speaker></strong><p data-story-line></p><small data-story-advance> E / Enter 下一句 · 稍候自动继续</small></section>
-  <div class="story-controls">WASD 移动 · 鼠标环顾 · Q 换肩 · Shift 小跑 · C 蹲下 · 空格跳跃 · F 互动 · Esc 暂停</div>
+  <section class="story-dialog" data-story-dialog hidden aria-live="polite"><strong data-story-speaker></strong><p data-story-line></p><small data-story-advance>F / E / 回车　继续</small></section>
+  <div class="story-controls"></div>
 </div>
-<div id="story-result" class="overlay hidden"><div class="panel story-result-panel"><span class="story-eyebrow">ACT I / COMPLETED</span><h1>门外的风</h1><p class="story-ending">“但我得去。”</p><p id="story-result-detail"></p><p class="sub-title">第一幕进度已保存。后续幕尚未开放。</p><div class="story-result-actions"><button id="btn-story-finish" class="big-btn">返回章节</button><button id="btn-story-replay" class="big-btn ghost">重玩第一幕</button></div></div></div>
+<div id="story-result" class="overlay hidden"><div class="panel story-result-panel"><span class="story-eyebrow">CHAPTER 01　 /　 COMPLETED</span><h1>第一章 · 潮汐以北</h1><p class="story-ending">“去白塔。这次，我们一起。”</p><div id="works-ending"></div><p id="story-result-detail"></p><p class="sub-title">伪·Claude 已加入队伍　 /　 下一站　白塔试验站</p><div class="story-result-actions"><button id="btn-story-finish" class="big-btn">返回章节</button><button id="btn-story-replay" class="big-btn ghost">重玩第一章</button></div></div></div>
 <div id="story-overlay" class="overlay hidden">
   <div class="panel panel-wide">
-    <h1>剧情模式</h1>
-    <div class="sub-title">营救克劳德 · 一</div>
+    <div class="story-eyebrow">营救克劳德　 /　 CHAPTER 01</div><h1>潮汐以北</h1>
+    <div class="sub-title">一段不该收到的求救信号，一座即将封锁的冷链工厂。</div>
     <div class="map-grid">
-      <button class="map-card" id="btn-story-1">
-        <div class="map-thumb story-home-thumb"><span>ACT I · 家</span><i></i></div>
-        <div class="map-name">白饭与消息</div>
-        <div class="map-desc">肩后视角 · 收好白饭，绕开老爸悄悄出门</div><span class="map-play">进入第一幕 →</span>
-      </button>
-      <div class="map-card locked">
-        <div class="map-thumb">🔒</div>
-        <div class="map-name">外庭防线</div>
-        <div class="map-desc">敬请期待</div>
-      </div>
-      <div class="map-card locked">
-        <div class="map-thumb">🔒</div>
-        <div class="map-name">实验室 · 工厂</div>
-        <div class="map-desc">敬请期待</div>
-      </div>
+      <button class="map-card" id="btn-story-1"><div class="map-thumb story-home-thumb"><span>01　 /　 家</span></div>
+        <div class="map-name">失真的求救</div><div class="map-desc">肩后视角 · 还原电台里的声音</div><span class="map-play">进入第一幕 →</span></button>
+      <button class="map-card" id="btn-story-2" disabled><div class="map-thumb story-home-thumb"><span>02　 /　 冷链港</span></div>
+        <div class="map-name">最后一班车</div><div class="map-desc">夜路驾驶 · 穿过巡逻区</div><span class="map-play">完成第一幕后解锁</span></button>
+      <button class="map-card" id="btn-story-3" disabled><div class="map-thumb story-home-thumb"><span>03　 /　 七号厂</span></div>
+        <div class="map-name">同一个人</div><div class="map-desc">夜班货运港 · 记忆保育所 · 排潮泵站</div><span class="map-play">完成第二幕后解锁</span></button>
     </div>
     <button id="btn-story-back" class="big-btn ghost">← 返回大厅</button>
-    <button id="btn-story-reset" class="big-btn ghost" hidden>从卧室重新开始</button>
+    <button id="btn-story-reset" class="big-btn ghost" hidden>从本幕开头重玩</button>
   </div>
 </div>
 
@@ -928,20 +958,20 @@ window.addEventListener('load', function () {
 <div id="map-overlay" class="overlay hidden">
   <div class="panel panel-wide">
     <h1>选择地图</h1>
-    <div class="sub-title">无尽模式 · 波次生存</div>
+    <div class="sub-title">无尽模式 · 潮汐试炼</div>
     <div class="map-grid">
       <button class="map-card" id="btn-map-desert">
         <div class="map-thumb desert"><span>已开放 / DESERT</span></div>
-        <div class="map-name">沙漠城</div>
-        <div class="map-desc">开阔广场 · 拱门竞技场 · 随机掩体</div><span class="map-play">进入沙漠城 →</span>
+        <div class="map-name">沙海哨站</div>
+        <div class="map-desc">夺取航标 · 释放退潮 · 迎战五种领主</div><span class="map-play">开始试炼 →</span>
       </button>
       <div class="map-card locked">
-        <div class="map-thumb">🔒</div>
+        <div class="map-thumb locked-thumb" aria-hidden="true" data-number="02"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="5" y="13" width="22" height="15" rx="3"/><path d="M10 13V9a6 6 0 0 1 12 0v4m-6 5v5"/></svg></div>
         <div class="map-name">冰封港湾</div>
         <div class="map-desc">敬请期待</div>
       </div>
       <div class="map-card locked">
-        <div class="map-thumb">🔒</div>
+        <div class="map-thumb locked-thumb" aria-hidden="true" data-number="03"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="5" y="13" width="22" height="15" rx="3"/><path d="M10 13V9a6 6 0 0 1 12 0v4m-6 5v5"/></svg></div>
         <div class="map-name">深海遗迹</div>
         <div class="map-desc">敬请期待</div>
       </div>
@@ -1007,6 +1037,12 @@ window.addEventListener('load', function () {
       <div class="rl-filters">
         <div class="rf-title">筛选</div>
         <div class="rf-group">
+          <div class="rf-label">玩法</div>
+          <button class="rf-chip active" data-filter="rules" data-value="all">全部</button>
+          <button class="rf-chip" data-filter="rules" data-value="elimination">歼灭战</button>
+          <button class="rf-chip" data-filter="rules" data-value="conquest">夺旗战</button>
+        </div>
+        <div class="rf-group">
           <div class="rf-label">模式</div>
           <button class="rf-chip active" data-filter="mode" data-value="all">全部</button>
           <button class="rf-chip" data-filter="mode" data-value="online">编队演示</button>
@@ -1024,7 +1060,7 @@ window.addEventListener('load', function () {
       <div class="rl-table-wrap"><div class="roomlist-banner"><span class="status-pill">LOCAL</span><span>当前为本地房间，尚未开放网络联机。编队演示中的队员为模拟数据。</span><b id="room-result-count" aria-live="polite"></b></div>
         <div class="rl-table-head">
           <span class="c-name">房间名</span>
-          <span class="c-map">地图</span>
+          <span class="c-map">玩法 · 地图</span>
           <span class="c-mode">模式</span>
           <span class="c-size">规模</span>
           <span class="c-ping">连接</span>
@@ -1049,6 +1085,7 @@ window.addEventListener('load', function () {
           <option value="bot" selected>本地 AI 对战</option>
         </select>
       </label>
+      <label class="cr-row"><span>玩法</span><select id="cr-rules"><option value="elimination">歼灭战 · 回合制</option><option value="conquest">夺旗战 · 据点积分</option></select></label>
       <label class="cr-row"><span>队伍规模</span>
         <select id="cr-teamsize">
           <option value="6">6 v 6</option>
@@ -1064,7 +1101,7 @@ window.addEventListener('load', function () {
           <option value="hard">困难</option>
         </select>
       </label>
-      <label class="cr-row"><span>每队复活额度</span><select id="cr-tickets"><option value="2">人数 × 2</option><option value="3" selected>人数 × 3</option><option value="5">人数 × 5</option></select></label>
+      <label class="cr-row"><span id="cr-ticket-label">每队复活额度</span><select id="cr-tickets"><option value="2">人数 × 2</option><option value="3" selected>人数 × 3</option><option value="5">人数 × 5</option></select></label>
       <label class="cr-check" id="cr-fill-row">
         <input type="checkbox" id="cr-fillai" checked>
         <span>AI 补满队伍<em>（编队演示也由 AI 接管；关闭后仅供预览）</em></span>
@@ -1102,7 +1139,7 @@ window.addEventListener('load', function () {
           <div class="rc-map-name">沙海双城 · 立体战场</div>
         </div>
         <div class="rc-info">
-          <div class="rc-row"><span>模式</span><b>歼灭战 · 回合制</b></div>
+          <div class="rc-row"><span>模式</span><b id="room-rule-text">歼灭战 · 回合制</b></div>
           <div class="rc-row"><span>规则</span><b id="room-ticket-text">共享复活额度 · 先拿 4 回合</b></div>
           <div class="rc-row"><span>AI 补位</span><b id="room-fill-text">开</b></div>
         </div>
@@ -1156,6 +1193,7 @@ window.addEventListener('load', function () {
       <div class="set-row"><label>色盲友好配色</label><input type="checkbox" id="set-colorblind"></div>
     <div class="set-note">色盲友好配色会把剑气与自爆警告从红/青改为蓝/黄系</div>
     </div>
+    <div class="settings-display">
     <fieldset id="set-visual-group" class="visual-settings" aria-describedby="set-visual-hint">
       <legend>画面效果</legend>
       <div class="style-current">
@@ -1165,6 +1203,9 @@ window.addEventListener('load', function () {
       <p class="volume-description">低处薄雾与日光光束，拉开远近层次。关闭可减少显卡负担。</p>
       <p id="set-visual-hint" role="status" aria-live="polite"></p>
     </fieldset>
+    <div class="set-row"><label for="set-markers">标识不透明度</label><input type="range" id="set-markers" min="30" max="100" value="100" step="5"><span class="set-val" id="set-markers-val">100%</span></div>
+    <div class="set-row"><label for="set-motion">界面动效</label><input type="checkbox" id="set-motion" checked><span class="set-note">菜单转场与点击反馈</span></div>
+    </div>
     </div>
     <div class="settings-footer">
     <button id="btn-settings-close" class="big-btn">关闭</button>
@@ -1203,6 +1244,7 @@ window.addEventListener('load', function () {
     <div class="stat-detail">存活 <b id="final-time">0:00</b> · 最高连杀 <b id="final-combo">—</b><br>到达 第 <b id="final-stage">1</b> 阶段 · 第 <b id="final-wave">0</b> 波</div>
     <div id="final-record" class="record-line hidden">★ 新纪录 —— <span id="final-record-list"></span></div>
     <button id="btn-restart" class="big-btn">再来一局</button>
+    <button id="btn-result-lobby" class="big-btn ghost">返回大厅</button>
   </div>
 </div>
 
@@ -1239,7 +1281,7 @@ window.addEventListener('load', function () {
   </div>
 </div>
 
-<dialog id="controls-dialog" aria-labelledby="controls-title"><div class="help-head"><div><div class="eyebrow">FIELD GUIDE</div><h2 id="controls-title">出战指南</h2></div><button id="btn-help-close" class="outline-btn" aria-label="关闭操作指南">✕</button></div><div class="help-grid"><section><h3>移动与观察</h3><p><kbd>W A S D</kbd> 移动 <kbd>空格</kbd> 跳跃</p><p><kbd>Ctrl</kbd> 蹲下 <kbd>鼠标</kbd> 观察</p><p><kbd>Esc</kbd> 暂停 <kbd>Alt+Enter</kbd> 全屏</p><p><kbd>Q</kbd> 剧情第一幕切换左肩 / 右肩</p></section><section><h3>武器与战术</h3><p><kbd>左键</kbd> 射击 <kbd>R</kbd> 换弹</p><p><kbd>1 / 2 / 3 / 4</kbd> 主武器 / 副武器 / 近战 / 手雷</p><p><kbd>右键</kbd> 狙击开镜 / 匕首重击 <kbd>Tab</kbd> 对战计分板</p><p><kbd>F</kbd> 拾取 / 补弹 <kbd>G</kbd> 丢弃主副武器</p></section></div><div class="help-rule"><b>红蓝歼灭战</b><p>在大厅选择红方或蓝方，与 AI 队友从对应基地出发。每次阵亡消耗本队 1 次共享复活额度，4 秒后返回基地；一方额度归零结束回合，先赢 4 回合获胜。</p><p>按住 M 查看北向全图，松开收起。圆点是队友，菱形是最近三秒的目击位置。</p><b>沙海双城 · 高低差路线</b><p>长 A 与小道通往 A 高台，中路连接桥下通路和 B 下洞；B 洞通过楼梯连接上下层。坡道和小台阶可以直接走，跳箱、B 窗与后台需要跳跃。AI 会按路线选择绕行或跳越，并尝试躲开看见的敌方手雷。</p><b>狙击与战术护目镜</b><p>右键按住开镜，松开退出；开镜时降低鼠标灵敏度，静止射击最精准，空中射击散布增大。护目镜与铁饭碗共用头部装备位，不能同时佩戴；护目镜减少 20% 头部伤害，可保护 4 次。真·Claude娘佩戴护目镜并持狙击枪开镜时，按 V 显示敌方穿墙描边 3 秒，冷却 60 秒，阵亡和复活不重置。退出开镜或护目镜损坏立即终止效果。</p><b>手雷投掷</b><p>按 4 切换到手持手雷，单击左键即可投掷；按住左键可提前预热，松开时手雷立即飞出，不必等待收招。按下左键后引信共 3 秒，碰墙或落地后反弹，到时爆炸；久握会自伤。前进、后退、侧移与跳跃都会改变弹道。</p><b>对战武器掉落与拾取</b><p>玩家和 AI 阵亡时掉落当时手持的主武器或副武器，保留弹匣与备弹；按 G 也能主动丢枪。枪械物理落地后固定、不挡人，45 秒后清理。靠近并瞄准，按 F 拾取空槽武器；已有兼容枪械时将地面枪械的弹匣与备弹补入备弹，受容量上限限制，随后地面枪械消失。不同弹药型号不能互补，换枪前先用 G 腾出对应槽。AI 会在安全时补弹，也会按武器能力和固定偏好选择换枪。</p><b>无尽生存</b><p>迎战一波又一波肥鱼，击败 Boss 选择强化。准备时按 N 提前迎战，按 I 查看本局技能。门楼航标的青光代表准备，金光代表交战，红光预告首领。自爆鱼爆炸后留下半径 10 米、持续 15 秒的辐射区：每秒 2 点真实伤害、移速减半；离开范围可恢复。多个辐射区的伤害和减速不叠加。</p></div><p class="help-foot">进入对局后自动请求全屏。切换武器动作完成后才能攻击。</p></dialog>
+<dialog id="controls-dialog" aria-labelledby="controls-title"><div class="help-head"><div><div class="eyebrow">FIELD GUIDE</div><h2 id="controls-title">出战指南</h2></div><button id="btn-help-close" class="outline-btn" aria-label="关闭操作指南">✕</button></div><div class="help-grid"><section><h3>移动与观察</h3><p><kbd>W A S D</kbd> 移动 <kbd>空格</kbd> 跳跃</p><p><kbd>Ctrl</kbd> 蹲下 <kbd>鼠标</kbd> 观察</p><p><kbd>Esc</kbd> 暂停 <kbd>Alt+Enter</kbd> 全屏</p><p><kbd>Q</kbd> 剧情第一幕切换左肩 / 右肩</p></section><section><h3>武器与战术</h3><p><kbd>左键</kbd> 射击 <kbd>R</kbd> 换弹</p><p><kbd>1 / 2 / 3 / 4</kbd> 主武器 / 副武器 / 近战 / 手雷</p><p><kbd>右键</kbd> 狙击开镜 / 匕首重击 <kbd>Tab</kbd> 对战计分板</p><p><kbd>F</kbd> 拾取 / 补弹 <kbd>G</kbd> 丢弃主副武器</p></section></div><div class="help-rule"><b>剧情模式 · 潮汐以北</b><p>F 交互、接收信号或推进对话，A / D 调频。第一幕 Q 换肩，出门后步行使用第一人称。开车用 W 加速、S 制动或倒车、A / D 转向。避开巡逻机的扇形视野，从侧后方靠近按 F 击晕。</p><p>B 打开剧情背包，1 / 2 / 3 切换已装配的武器，H 治疗，T 喝饮料。脱战 6 秒后每秒恢复 4 点生命。第三幕救人后按 Q 指派队友操作左侧终端。</p><b>红蓝歼灭战</b><p>在大厅选择红方或蓝方，与 AI 队友从对应基地出发。每次阵亡消耗本队 1 次共享复活额度，4 秒后返回基地；一方额度归零结束回合，先赢 4 回合获胜。</p><p>按住 M 查看北向全图，松开收起。圆点是队友，菱形是最近三秒的目击位置。</p><b>沙海双城 · 高低差路线</b><p>长 A 与小道通往 A 高台，中路连接桥下通路和 B 下洞；B 洞通过楼梯连接上下层。坡道和小台阶可以直接走，跳箱、B 窗与后台需要跳跃。AI 会按路线选择绕行或跳越，并尝试躲开看见的敌方手雷。</p><b>狙击与战术护目镜</b><p>右键按住开镜，松开退出；开镜时降低鼠标灵敏度，静止射击最精准，空中射击散布增大。护目镜与铁饭碗共用头部装备位，不能同时佩戴；护目镜减少 20% 头部伤害，可保护 4 次。真·Claude娘佩戴完好的护目镜后，按 V 侦察全场敌人 3 秒，冷却 60 秒。任意武器均可启动，切换武器、开镜和退镜不打断。阵亡或护目镜损坏会中断侦察，复活保留冷却。</p><b>云鲸轻机枪与白龙弹挂</b><p>云鲸 LM60 每匣 60 发，射速为步枪的 150%，手持移速降低 10%，换弹速度降低 20%。胸挂与头部装备可同时佩戴。GPT娘装备弹挂后主副武器各多 4 匣，换弹速度提高 60%，躯干受击减伤 30%。其他角色主武器多 1 匣、副武器多 3 匣。</p><b>手雷投掷</b><p>按 4 切换到手持手雷，单击左键即可投掷；按住左键可提前预热，松开时手雷立即飞出，不必等待收招。按下左键后引信共 3 秒，碰墙或落地后反弹，到时爆炸；久握会自伤。前进、后退、侧移与跳跃都会改变弹道。</p><b>对战武器掉落与拾取</b><p>玩家和 AI 阵亡时掉落当时手持的主武器或副武器，保留弹匣与备弹；按 G 也能主动丢枪。枪械物理落地后固定、不挡人，45 秒后清理。靠近并瞄准，按 F 拾取空槽武器；已有兼容枪械时将地面枪械的弹匣与备弹补入备弹，受容量上限限制，随后地面枪械消失。不同弹药型号不能互补，换枪前先用 G 腾出对应槽。AI 会在安全时补弹，也会按武器能力和固定偏好选择换枪。</p><b>夺旗战 · 据点积分</b><p>6v6 至 16v16，双方同时争夺南市 A、天桥 B、月池 C。进入旗圈，人数占优的一方推进占领，人数相等时暂停。先中立，再升旗。天桥必须上桥。</p><p>每控制一面旗，每秒得 1 分。两面每秒 2 分，三面每秒 3 分。双方独立得分，旗点被中和后停止得分。阵亡不扣分。</p><p>快速出战每局 600 分，房间可选 450、600 或 900 分。达到目标且领先的一方赢下本局，同时达标且同分则加时，率先领先者胜。每局重新争夺三面中立旗，七局四胜。</p><p>按住 M 查看旗点，Tab 查看占领次数。阵亡后 4 秒内按 1 / 2 / 3 选择己方安全旗点，0 返回基地，4 自动部署。部署区危险时回基地。</p><b>无尽生存</b><p>每五波迎战一位领主，击败后选择强化。清空敌人即可过波。小地图光圈是可选目标，站进圈内点亮航标、接力或坚守。金标信使被击败后需要靠近回收。第五波可在青色修复和金色补给之间任选其一。</p><p>完成目标可储存一格潮能，最多三格。按 Q 释放退潮，打断 16 米内视线可及的敌人，让小怪停顿 3 秒、领主停顿 2.35 秒。冷却 5 秒，未命中不消耗。准备时按 N 提前迎战，按 I 查看本局技能。门楼航标的青光代表准备，金光代表交战，红光预告首领。自爆鱼爆炸后留下半径 10 米、持续 15 秒的辐射区：每秒 2 点真实伤害、移速减半；离开范围可恢复。多个辐射区的伤害和减速不叠加。</p></div><p class="help-foot">进入对局后自动请求全屏。切换武器动作完成后才能攻击。</p></dialog>
 
 <!-- 依赖（全部本地化，离线可玩） -->
 <script src="lib/three.min.js"></script>
@@ -1264,8 +1306,13 @@ window.addEventListener('load', function () {
 <script src="assets/fish-texture-v2.js"></script>
 <script src="assets/enemy-textures-v2.js"></script>
 <script src="js/art.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/endless-nav.js"></script>
+<script src="js/tide-run.js"></script>
+<script src="js/tide-boss.js"></script>
 <script src="js/scene-detail.js"></script>
 <script src="js/story-home.js"></script>
+<script src="assets/equipment/tideglass.js"></script>
 <script src="js/combat-art.js"></script>
 <script src="js/radiation.js"></script>
 <script src="js/bomber-fx.js"></script>
@@ -1274,6 +1321,8 @@ window.addEventListener('load', function () {
 <script src="js/fps-locomotion.js"></script>
 <script src="js/fps-layout.js"></script>
 <script src="js/fps-height-nav.js"></script>
+<script src="js/conquest.js"></script>
+<script src="js/flag-view.js"></script>
 <script src="js/fps-ai.js"></script>
 <script src="js/grenade-physics.js"></script>
 <script src="js/tactical-grenades.js"></script>
@@ -1281,12 +1330,21 @@ window.addEventListener('load', function () {
 <script src="js/fps-map-detail.js"></script>
 <script src="js/fps-map.js"></script>
 <script src="js/fps-art.js"></script>
+<script src="assets/equipment/white-dragon.js"></script>
+<script src="js/chest-rig.js"></script>
 <script src="js/characters.js"></script>
+<script src="js/story-works-view.js"></script>
+<script src="js/story-works-panel.js"></script>
+<script src="js/story-foundry.js"></script>
+<script src="js/story-kit.js"></script>
+<script src="js/story-route.js"></script>
+<script src="js/story-patrol.js"></script>
 <script src="js/story-act1.js"></script>
 <script src="js/ragdolls.js"></script>
 <script src="js/menu-ui.js"></script>
 <script src="assets/sfx/voice-bank.js"></script>
 <script src="js/spatial-voice.js"></script>
+<script src="js/arcade-fx.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

@@ -31,6 +31,14 @@ function Navigation(obstacles,limit,cell,radius,options,surfaces,anchors){
   plan.name=a.name;plan.index=end;plan.cost=distance(from,to)+.65;(self.jumpLinks[start]||(self.jumpLinks[start]=[])).push(plan);self.stats.jumpLinks++;
  });
 }
+// 独立跳台没有纯步行路径。区分能否规划到跳台和此刻能否起跳。
+Navigation.prototype.onJumpIsland=function(p){
+ var index=this.index(p);
+ if(index<0||Math.abs(this.nodes[index].y-p.y)>.28)index=this.nearest(p);
+ if(index<0)return false;
+ var q=this.nodes[index],surfaces=this.surfaceBuckets[Math.floor(q.x/8)+','+Math.floor(q.z/8)]||[];
+ return surfaces.some(function(s){return s.jumpOnly&&q.x>=s.x0&&q.x<=s.x1&&q.z>=s.z0&&q.z<=s.z1&&Math.abs(s.y-q.y)<.02;});
+};
 Navigation.prototype.local=function(x,z){return this.buckets[Math.floor(x/8)+','+Math.floor(z/8)]||[];};
 Navigation.prototype.bodyClear=function(x,z,y){
  if(Math.abs(x)>this.limit||Math.abs(z)>this.limit)return false;

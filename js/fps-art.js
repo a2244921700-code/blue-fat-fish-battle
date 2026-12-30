@@ -7,23 +7,8 @@ function material(key,color){return cache[key]||(cache[key]=shared(new T.MeshSta
 function box(){return cache.box||(cache.box=shared(new T.BoxGeometry(1,1,1)));}
 function block(parent,x,y,z,w,h,d,mat){var m=new T.Mesh(box(),mat);m.position.set(x,y,z);m.scale.set(w,h,d);parent.add(m);return m;}
 function weapon(kind){
-  kind=kind||'rifle';var key='weapon:'+kind;
-  if(!cache[key]){
-    var src=FishCombat.playerWeapon(kind),hands=[];src.traverse(function(n){if(n.name==='procedural-hand')hands.push(n);});hands.forEach(function(n){src.remove(n);});src.rotation.set(0,Math.PI,0);src.updateMatrixWorld(true);var groups={};
-    src.traverse(function(m){if(!m.isMesh||m.userData.sniperMoving)return;var g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();g.applyMatrix4(m.matrixWorld);
-      if(!g.attributes.uv)g.setAttribute('uv',new T.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
-      var k=m.material.uuid;if(!groups[k])groups[k]={material:m.material,parts:[]};groups[k].parts.push(g);
-    });
-    var parts=[];Object.keys(groups).forEach(function(k){var batch=groups[k],g=new T.BufferGeometry();['position','normal','uv'].forEach(function(attr){
-      var len=0;batch.parts.forEach(function(p){len+=p.attributes[attr].array.length;});var a=new Float32Array(len),offset=0;
-      batch.parts.forEach(function(p){a.set(p.attributes[attr].array,offset);offset+=p.attributes[attr].array.length;});g.setAttribute(attr,new T.BufferAttribute(a,attr==='uv'?2:3));
-    });g.computeBoundingSphere();batch.parts.forEach(function(p){p.dispose();});parts.push({geometry:shared(g),material:batch.material});});
-    cache[key]={parts:parts,muzzle:src.muzzleTip.getWorldPosition(new T.Vector3()),bolt:src.bolt,spentCase:src.spentCase};
-  }
-  var rig=new T.Group();rig.name='FPS/'+kind;var data=cache[key];data.parts.forEach(function(p){rig.add(new T.Mesh(p.geometry,p.material));});
-  if(data.bolt){var moving=new T.Group();moving.rotation.y=Math.PI;rig.add(moving);rig.bolt=data.bolt.clone(true);rig.spentCase=data.spentCase.clone(true);moving.add(rig.bolt,rig.spentCase);rig.boltGrip=rig.bolt.getObjectByName('sniper-bolt-grip');}
-  rig.muzzleTip=new T.Object3D();rig.muzzleTip.position.copy(data.muzzle);rig.add(rig.muzzleTip);
-  rig.flash=FishCombat.flashMesh();rig.flash.position.copy(data.muzzle);rig.flash.position.z+=.10;rig.flash.rotation.y=Math.PI;rig.flash.scale.set(.8,.8,1.2);rig.flash.visible=false;rig.add(rig.flash);
+  var rig=FishCombat.playerWeapon(kind||'rifle',true);rig.name='FPS/'+kind;
+  rig.flash=FishCombat.flashMesh();rig.flash.position.copy(rig.muzzleTip.position);rig.flash.position.z+=.10;rig.flash.rotation.y=Math.PI;rig.flash.scale.set(.8,.8,1.2);rig.flash.visible=false;rig.add(rig.flash);
   return rig;
 }
 function equip(e){

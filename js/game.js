@@ -55,7 +55,6 @@ var CFG = {
   rangedDamageMin: 7,      // 射手子弹伤害随机下限
   rangedDamageMax: 12,     // 射手子弹伤害随机上限
   rangedBulletSpeed: 9,    // 射手子弹飞行速度（m/s）
-  rangedAdvanceDistance: 1.0, // 射手鱼发现玩家后向前推进的距离（米），走完即站桩射击
   fishDetectRange: 18,     // 发现玩家距离
   fishLoseRange: 30,       // 丢失玩家距离
   fishAttackRange: 2.1,    // 历史配置；当前近战伤害不读取它，改用真实刀刃接触。
@@ -292,7 +291,7 @@ var save = {
   bestBoss: 0,       // 单局最多击破 Boss
   unlockedLevel: false,                              // 闯关模式解锁（预留）
   tutorialShown: false,                              // 是否已弹过「三武器」新手提示
-  story: { act1Complete: false, checkpoint: null, checkpointTime:0, checkpointCatches:0, bestTime: null },
+  story: { act1Complete:false, unlocked:1, completed:false, checkpoint:null, bestTime:null },
   stats: { totalKills: 0, totalBoss: 0, totalGames: 0 },  // 跨局累计统计（成就用）
   v: 4,                                              // 存档版本（用于一次性迁移）
   settings: {
@@ -300,6 +299,7 @@ var save = {
     sens: 1.0,                                   // 鼠标灵敏度倍数（0.25~3.0）
     particles: true, shadow: true, colorblind: false,  // 画质与无障碍
     renderStyle: 'western', volumetricFog: true,   // 正式画风固定；FPS 体积雾在大厅设置
+    uiMotion:true, markerOpacity:1,
     difficulty: 'normal',                        // 难度分级（N12）：casual / normal / hard
   },
   achievements: {},                                  // 成就解锁状态（成就系统使用）
@@ -324,8 +324,11 @@ function loadSave() {
       // Retire the anime choice without resetting existing records or options.
       save.settings.renderStyle='western';
       if(!save.story||typeof save.story!=='object')save.story={};
-      save.story={act1Complete:save.story.act1Complete===true,checkpoint:save.story.checkpoint==='foyer'?'foyer':null,checkpointTime:Number.isFinite(save.story.checkpointTime)?Math.max(0,save.story.checkpointTime):0,checkpointCatches:Number.isFinite(save.story.checkpointCatches)?Math.max(0,Math.floor(save.story.checkpointCatches)):0,bestTime:Number.isFinite(save.story.bestTime)&&save.story.bestTime>0?save.story.bestTime:null};
+      if(window.FishStoryKit)save.story=FishStoryKit.normalize(save.story);
       if(typeof save.settings.volumetricFog!=='boolean')save.settings.volumetricFog=true;
+      save.settings.uiMotion=save.settings.uiMotion!==false;
+      if(!Number.isFinite(save.settings.markerOpacity))save.settings.markerOpacity=1;
+      save.settings.markerOpacity=Math.max(.3,Math.min(1,save.settings.markerOpacity));
       // 存档迁移：v2 起重新记录成就 —— 清掉之前版本（含开发期测试）留下的成就数据。
       // 注意必须判断「旧存档里的 v」，不能用 save.v（它的默认值就是 2，会掩盖旧版本）
       if (!obj.v || obj.v < 2) {
@@ -454,6 +457,7 @@ function playGrenadeVoice(e){
 // 突击步枪：高射速大弹匣但单发偏低（标准弹夹 25 发 / 0.082s / 0.72 倍），全自动 + 轻微散布
 // 两把武器弹药独立，备弹池各自累计
 var WEAPONS = {
+  lmg: {key:'1',name:'云鲸 LM60',magSize:60,shootInterval:.082/1.5,reloadTime:2/.8,damageMul:.64,recoil:.066,spread:.019,reserveStart:180,reserveMagMul:5,auto:true,moveMul:.9},
   sniper: {key:'1',name:'狙击步枪',magSize:5,shootInterval:1.35,reloadTime:2.8,damageMul:3,recoil:.15,spread:.045,reserveStart:20,reserveMagMul:4,auto:false},
   pistol: {
     key: '2', name: '手枪', magSize: 7, shootInterval: 0.16, reloadTime: 1.5,
@@ -494,6 +498,7 @@ var knifeCd = 0;                 // 匕首攻击冷却
 
 // 扩容弹夹：靠击杀特殊敌人掉落，不叠加 —— 只有「更高级别」拾取后才会替换
 var MAG_TIERS = {
+  lmg: [{name:'标准弹盘',size:60}],
   sniper: [{name:'标准弹匣',size:5}],
   pistol: [
     { name: '标准弹夹',       size: 7 },
@@ -516,6 +521,7 @@ var magTier = { pistol: 0, rifle: 0, fishpistol: 0 };   // 每把枪当前装备
 
 var currentWeapon = 'pistol';
 var weaponAmmo = {
+  lmg: {mag:60,reserve:180},
   sniper: {mag:5,reserve:20},
   pistol: { mag: 7, reserve: 42 },
   rifle: { mag: 25, reserve: 100 },
@@ -564,6 +570,7 @@ function ammoBoxChance() {
 // 常规枪械保留既有平衡值；狙击枪使用本作初版伤害、射速与开镜规则。
 // 与无尽模式的 WEAPONS 完全独立 —— 无尽模式仍是「升级成长 + 弹夹扩容」那套。
 var PVP_WEAPON_DEFS = {
+  lmg: {key:'1',name:'云鲸 LM60',magSize:60,shootInterval:.1/1.5,reloadTime:2.43/.8,damage:32,damageMul:1,recoil:.019,spread:.017,reserveMagMul:3,auto:true,moveMul:.9},
   sniper: {key:'1',name:'狙击步枪',magSize:5,shootInterval:1.35,reloadTime:2.8,damage:82,damageMul:1,recoil:.15,spread:.045,reserveMagMul:4,auto:false,sniper:true},
   rifle: {
     key: '1', name: '突击步枪', csName: 'AK-47',
@@ -591,14 +598,18 @@ function pvpWeaponDef(id) {
   return (gameMode === 'pvp' && PVP_WEAPON_DEFS[w]) ? PVP_WEAPON_DEFS[w] : null;
 }
 
-function reserveMaxNow(weapon) {
+function playerReloadTime(){return FishEquipment.reloadSeconds(weaponDef(),player.chest,player.kitSkin);}
+function reserveMaxNow(weapon,owner) {
+  owner=owner||player;
+  var firearm=FishWeapons.firearm(weapon||currentWeapon);
+  var extra=FishEquipment.extraMags(owner.chest,owner.kitSkin,firearm&&firearm.slot);
   var w = weapon || currentWeapon;
   var pv = pvpWeaponDef(w);
-  if (pv) return pv.magSize * (pv.reserveMagMul || 3);   // 歼灭战：固定备弹上限
+  if (pv) return pv.magSize * ((pv.reserveMagMul || 3)+extra);
   var def = WEAPONS[w];
   if (!def) return 999;
   var mag = magTierInfo(w) ? magTierInfo(w).size : def.magSize;
-  return mag * (def.reserveMagMul || 6);
+  return mag * ((def.reserveMagMul || 6)+extra);
 }
 function weaponDef() {
   // 歼灭战使用独立的 FPS 武器数据；无尽模式沿用 WEAPONS（含升级/扩容）
@@ -642,7 +653,7 @@ function switchWeapon(id) {
   cancelSniperCycle();
   closeScope();
   cancelPlayerMelee();
-  weaponSwitch = { from: currentWeapon, to: id, t: 0, duration: id==='sniper'?.9:id === 'rifle' ? .72 : id === 'knife' ? .48 : .56, swapped: false,
+  weaponSwitch = { from: currentWeapon, to: id, t: 0, duration: id==='sniper'?.9:id==='lmg'?.82:id === 'rifle' ? .72 : id === 'knife' ? .48 : .56, swapped: false,
     position: gun.group.position.clone(), rotation: gun.group.rotation.clone() };
   ammo.reloading = false; ammo.reloadTimer = 0;
   if (dom.reloadWrap) dom.reloadWrap.style.display = 'none';
@@ -702,13 +713,13 @@ function updateWeaponSwitch(dt) {
 /** 切换模型并从 muzzleTip 锚点定位枪焰，恢复被打断的换弹/攻击姿势。 */
 function applyWeaponVisual() {
   if (!gun.group) return;
-  // 鱼人手枪沿用玩家手枪的模型（数值不同，外观复用最省）
-  var visualId = currentWeapon === 'fishpistol' ? 'pistol' : currentWeapon;
-  gun.pistolGroup.visible = visualId === 'pistol';
-  gun.rifleGroup.visible = visualId === 'rifle';
-  gun.sniperGroup.visible = visualId === 'sniper';
-  gun.knifeGroup.visible = visualId === 'knife';
-  gun.activeModel = visualId==='sniper'?gun.sniperGroup:visualId === 'rifle' ? gun.rifleGroup : visualId === 'knife' ? gun.knifeGroup : gun.pistolGroup;
+  gun.pistolGroup.visible = currentWeapon === 'pistol';
+  gun.fishpistolGroup.visible = currentWeapon === 'fishpistol';
+  gun.rifleGroup.visible = currentWeapon === 'rifle';
+  gun.lmgGroup.visible = currentWeapon === 'lmg';
+  gun.sniperGroup.visible = currentWeapon === 'sniper';
+  gun.knifeGroup.visible = currentWeapon === 'knife';
+  gun.activeModel = gun[currentWeapon+'Group']||gun.pistolGroup;
   gun.muzzleTip = gun.activeModel.muzzleTip;
   gun.flashMesh.visible = false;
   gun.flashT = 0; gun.light.intensity = 0; gun.recoil = 0; gun.knifeAnim = null;
@@ -718,7 +729,7 @@ function applyWeaponVisual() {
   // 使用模型锚点，切换武器时不再维护另一套硬编码枪口坐标。
   gun.flashMesh.position.copy(gun.muzzleTip.position);
   gun.light.position.copy(gun.muzzleTip.position);
-  if(viewCharacter){localCharacter.equip(currentWeapon);viewCharacter.equip(currentWeapon);gun.pistolGroup.visible=gun.rifleGroup.visible=gun.sniperGroup.visible=gun.knifeGroup.visible=false;gun.muzzleTip=viewCharacter.weapon.muzzleTip;gun.activeModel=viewCharacter.weapon;}
+  if(viewCharacter){localCharacter.equip(currentWeapon);viewCharacter.equip(currentWeapon);gun.lmgGroup.visible=gun.fishpistolGroup.visible=gun.pistolGroup.visible=gun.rifleGroup.visible=gun.sniperGroup.visible=gun.knifeGroup.visible=false;gun.muzzleTip=viewCharacter.weapon.muzzleTip;gun.activeModel=viewCharacter.weapon;}
   if(document.body)document.body.classList.toggle('sniper-held',currentWeapon==='sniper');
 }
 
@@ -800,50 +811,68 @@ function bumpStat(key, delta) {
 }
 
 /** 音量目标值（基础值 × 玩家设置） */
-// ---------------------------------------------------------------- 无尽模式随机挑战目标（B3）
-// 每波开始时有概率给一个可选目标：完成给额外补给，失败无惩罚。
-// 这套判定逻辑与闯关模式的 goal 共用，等于先用无尽模式验证目标系统管线。
-var challenge = { active: false, type: '', target: 0, progress: 0, label: '' };
-
-/** 每波开始时尝试生成一个挑战目标 */
-function rollChallenge() {
-  challenge.active = false;
-  if (Math.random() > 0.35) return;              // 35% 概率出现
-  try {
-    var n = 6 + Math.floor(Math.random() * 6);   // 6~11 只
-    challenge.active = true;
-    challenge.type = 'kill';
-    challenge.target = n;
-    challenge.progress = 0;
-    challenge.label = OBJECTIVE_TYPES.kill.text(n);
-    showDialog('挑战目标', challenge.label + '　完成可获得补给', 3600);
-  } catch (err) {
-    // 极简 DOM 环境（冒烟测试）下提示 UI 可能不可用，静默降级不影响战斗
-    if (typeof console !== 'undefined' && console.error) console.error('[rollChallenge]', err && err.message);
-    challenge.active = false;
+// 无尽的关卡对象与随机掩体同寿命。切到剧情或对战时不分配导航网格。
+var tideRun=null;
+function clearTideRun(){
+  if(tideRun)tideRun.dispose();
+  tideRun=null;
+}
+function getTideRun(){
+  if(!tideRun&&gameMode==='endless'&&activeWorldMode==='endless'&&window.FishTideRun){
+    tideRun=FishTideRun.create(scene,obstacles,CFG.arena,player,segmentHitsObstacle,grantTide);
   }
+  return tideRun;
+}
+function grantTide(reward,count,type){
+  var restore=reward==='restore';
+  printBurst(restore?'heal':'item',player.pos,restore?0x65ffae:0xffde57,.46);
+  if(restore){
+    player.hp=Math.min(CFG.maxHp,player.hp+22);
+    armorStacks=Math.min(armorMaxNow(),armorStacks+1);updateArmorHUD();
+  }else{
+    [weaponSlots.secondary,weaponSlots.primary].filter(Boolean).forEach(function(w){
+      var stock=w===currentWeapon?ammo:weaponAmmo[w],info=magTierInfo(w);
+      if(stock)stock.reserve=Math.min(reserveMaxNow(w),stock.reserve+(info?info.size:WEAPONS[w].magSize));
+    });
+    nadeCount+=1;updateAmmoHUD();updateNadeHUD();
+  }
+  score+=type===1||type===3?90:60;updateHUD();
+  showNotice((restore?'修复 · 生命 +22 / 护甲 +1':'补给 · 备弹补充 / 手雷 +1')+'　潮能 '+tideRun.status().bank+'/3');
+}
+function castTide(){
+  if(!tideRun||player.hp<=0)return;
+  var result=tideRun.pulse(enemies,boss);
+  if(result){
+    printBurst('tide',player.pos,0x49ffe6,.25);
+    spawnBurst(player.pos.clone(),0x56ffe3,28,5.2);showNotice('退潮 · 打断 '+result+' 名敌人');
+    if(boss&&boss.stunned>0)boss.castName='';
+  }else{
+    var stats=tideRun.status();
+    showNotice(!stats.bank?'点亮航标可获得潮能':stats.cool>0?'退潮正在冷却':'16 米内没有可见敌人，未消耗潮能');
+  }
+  updateWaveDisplay();
+}
+function tideHud(){
+  var hud=document.getElementById('tide-task');if(!hud)return;
+  hud.hidden=!tideRun;if(!tideRun)return;
+  var v=tideRun.hud(boss);
+  function label(id,s){var el=document.getElementById(id);if(el&&el.textContent!==s)el.textContent=s;}
+  label('tide-purpose',v.heading);label('tide-rule',v.hint);
+  label('tide-charge','◆'.repeat(v.bank)+'◇'.repeat(3-v.bank));
+  label('tide-action',v.cool>0?'冷却 '+v.cool.toFixed(1)+' 秒':v.bank?'打断周围敌人 · 16 m':'完成目标获得潮能');
+  var meter=document.getElementById('tide-fill');if(meter)meter.style.transform='scaleX('+clamp(v.f,0,1)+')';
+  hud.setAttribute('data-kind',String(v.kind));hud.setAttribute('data-ready',v.bank&&v.cool<=0?'1':'0');
+}
+function safeAddPosition(p){
+  if(!tideRun)return p;
+  var q=tideRun.normal.nearest(p);
+  if(!q)return p;
+  if(Math.hypot(q.x-player.pos.x,q.z-player.pos.z)<3){
+    q=tideRun.normal.spawn(player.pos,4,8,enemies.length,[])||q;
+  }
+  return p.set(q.x,0,q.z);
 }
 
-/** 击杀时推进挑战目标 */
-function advanceChallenge() {
-  if (!challenge.active) return;
-  challenge.progress++;
-  if (challenge.progress < challenge.target) return;
-  // 完成奖励：补两把枪各一个弹夹 + 一层护甲
-  [weaponSlots.secondary,weaponSlots.primary].filter(Boolean).forEach(function (w) {
-    var info = magTierInfo(w);
-    var size = info ? info.size : WEAPONS[w].magSize;
-    var cap = reserveMaxNow(w);
-    var cur = reserveOf(w);
-    var add = Math.min(size, cap - cur);
-    if (add <= 0) return;
-    if (w === currentWeapon && !weaponDef().melee) ammo.reserve += add;
-    else weaponAmmo[w].reserve += add;
-  });
-  armorStacks = Math.min(armorMaxNow(), armorStacks + 1);
-  showDialog('挑战完成', '额外补给已到账：两把枪各一个弹夹 + 护甲 +1', 4000);
-  challenge.active = false;
-}
 
 // ---------------------------------------------------------------- 闯关模式骨架（B）
 // 一关 = 波次脚本 + 敌人编排 + 目标条件 + 环境主题 + 出场台词。
@@ -923,6 +952,8 @@ function applySettings() {
   if (pvpVictoryEl) pvpVictoryEl.volume = Math.min(1, 0.22 * s.bgm);
   if (renderer) renderer.shadowMap.enabled = !!s.shadow;
   s.renderStyle='western';
+  if(document.body&&document.body.classList&&document.body.classList.toggle)document.body.classList.toggle('reduced-ui',!s.uiMotion);
+  if(document.body&&document.body.style&&document.body.style.setProperty)document.body.style.setProperty('--marker-opacity',String(s.markerOpacity));
   if(window.FishRenderStyle&&!envBuilt)FishRenderStyle.setPreset('western');
   sens = 0.0022 * s.sens;                       // 鼠标灵敏度
   if (Sfx && Sfx.setMasterVolume) Sfx.setMasterVolume(0.5 * s.sfx);
@@ -1111,6 +1142,35 @@ var Sfx = (function () {
     context: function(){return ensure()?ctx:null;},
     setMasterVolume: setMasterVolume,
     shoot:    function () { noiseHit(0.13, 'bandpass', 900, 220, 0.5); tone('sine', 160, 55, 0.11, 0.35); },
+    radioTune:function(n){tone('sine',280+n*45,282+n*45,.115,.117);noiseHit(.08,'bandpass',600,1600,.075);},
+    radioLock:function(){tone('sine',610,1200,.35,.14);},
+    // The sound of the three physical memories matches the archive puzzle.
+    chinaClink:function(){tone('sine',1285,1120,.46,.067);tone('sine',1930,1970,.21,.035);},
+    roomBell:function(){tone('sine',755,755,.63,.12);tone('sine',565,565,.79,.08);},
+    glassTap:function(){noiseHit(.055,'bandpass',483,199,.29);tone('triangle',327,210,.21,.21);tone('sine',717,651,.16,.045);},
+    steamValve:function(){noiseHit(.46,'highpass',810,3300,.13);tone('sine',91,55,.28,.063);},
+    clockStrike:function(){tone('triangle',131,51,.86,.21);noiseHit(.22,'lowpass',620,135,.43);},
+    dockSignal:function(){
+      if(!ensure())return;
+      [0,.34,.68].forEach(function(offset,i){
+        var start=ctx.currentTime+offset,osc=ctx.createOscillator(),gain=ctx.createGain();
+        osc.type=i===2?'triangle':'sine';osc.frequency.setValueAtTime(672,start);
+        if(i===2)osc.frequency.exponentialRampToValueAtTime(100,start+.06);
+        gain.gain.setValueAtTime(.14,start);gain.gain.exponentialRampToValueAtTime(.001,start+(i===2?.066:.22));
+        osc.connect(gain);gain.connect(master);osc.start(start);osc.stop(start+.24);
+      });
+    },
+    pulseWarn:function(){tone('triangle',540,330,.32,.18);},
+    tripAlarm:function(){tone('triangle',740,210,.59,.28);},
+    motor:function(){
+      if(!ensure())return null;
+      var osc=ctx.createOscillator(),gain=ctx.createGain();
+      osc.type='triangle';gain.gain.value=0;osc.connect(gain);gain.connect(master);osc.start();
+      return {
+        update:function(v){osc.frequency.setTargetAtTime(62+v*5.1,ctx.currentTime,.07);gain.gain.setTargetAtTime(v<0?0:.038+v*.004,ctx.currentTime,.035);},
+        dispose:function(){osc.stop();osc.disconnect();gain.disconnect();}
+      };
+    },
     hitFish:  function () { noiseHit(0.07, 'highpass', 1800, 1200, 0.32); tone('sine', 950, 420, 0.08, 0.2); },
     helmet: function(){tone('triangle',2100,870,.16,.19);tone('sine',1380,620,.23,.12);},
     fishDie:  function () { tone('sine', 520, 140, 0.28, 0.45); noiseHit(0.22, 'lowpass', 700, 300, 0.3); },
@@ -1444,6 +1504,7 @@ function addWallBox(cx, cz, sx, sz, h, noCollide) {
 var randomCovers = [];
 
 function clearRandomCovers() {
+  clearTideRun();
   for (var i = 0; i < randomCovers.length; i++) {
     var m = randomCovers[i];
     scene.remove(m);
@@ -1457,20 +1518,28 @@ function clearRandomCovers() {
   if(ragdollSystem)ragdollSystem.syncObstacles(obstacles);
 }
 
-/** 每局随机散布掩体：数量、位置、尺寸都随机，但保证不堵死出生点与通路 */
+/** 无尽模式优先在五块开阔地各放一组补给，额外点位洗牌，一局仍是 5~9 个。 */
 function spawnRandomCovers() {
   clearRandomCovers();
   var wanted = Math.floor(rand(5, 10));          // 5~9 个额外掩体
   var spX = CFG.spawnPoint[0], spZ = CFG.spawnPoint[1];
+  // 中心、半宽与半深。让出四座门正前方，与首领入场区保持距离。
+  var cells = [[-9,19,4,4],[10,25,5,5],[-30,2,4,5],[31,-5,5,6],[0,-34,5,3]];
+  var extra = [[-20,-27,6,6],[21,-26,6,6],[-18,15.8,4,1.8],[28,20,3,3],[7,-17,2.7,3.4]];
+  while (extra.length) cells.push(extra.splice(Math.floor(rand(0,extra.length)),1)[0]);
   var placed = 0, tries = 0;
-  while (placed < wanted && tries < 90) {
+  while (placed < wanted && tries < cells.length * 12) {
+    var cell = cells[Math.floor(tries/12)];
     tries++;
     var sx = rand(1.1, 1.9), sz = rand(1.1, 1.9), h = rand(1.1, 1.9);
-    var x = rand(-CFG.arena + 8, CFG.arena - 8);
-    var z = rand(-CFG.arena + 8, CFG.arena - 8);
+    var x = cell[0] + rand(-cell[2],cell[2]);
+    var z = cell[1] + rand(-cell[3],cell[3]);
 
     // 保护①：不靠出生点太近（6 米内不放，避免开局被堵）
     if (Math.sqrt((x - spX) * (x - spX) + (z - spZ) * (z - spZ)) < 6) continue;
+    if (CFG.bossSpawnPoints.some(function(p){ return Math.hypot(x-p[0],z-p[1]) < 6; })) continue;
+    if (Math.abs(x)<3.2 || (Math.abs(z)<3.2 && Math.abs(x)<24)) continue;
+    if (randomCovers.some(function(m){return Math.hypot(m.position.x-x,m.position.z-z)<7;})) continue;
 
     // 保护②：不与已有障碍重叠（留 1.3 米通行缓冲）
     var clear = true;
@@ -1487,6 +1556,7 @@ function spawnRandomCovers() {
     m.material = FishArt.material('crate');
     FishSceneDetail.dressCrate(m);
     randomCovers.push(m);
+    tries = Math.ceil(tries/12) * 12;
     placed++;
   }
   debugLog('本局随机掩体：' + placed + ' 个（均带碰撞体积）', 'dbg-hit');
@@ -1523,7 +1593,8 @@ var activeWorldMode = null, fpsMap = null, storyHome = null;
 var debugCameraOverride = null;   // 设置后 syncCamera 不再覆盖相机（调试截图用）
 var storyStageId = null;          // 当前剧情关卡 id
 var storyRuntime=null,storyAudioPending=null,storyViewMaterials=new Map();
-function playerArenaLimit(){return storyHome ? storyHome.half : fpsMap ? fpsMap.limit : CFG.arena + .2;}
+function storyFirst(){return gameMode==='story'&&storyRuntime&&storyRuntime.firstPerson();}
+function playerArenaLimit(){return storyRuntime&&storyRuntime.state.zone!=='home'?90:storyHome ? storyHome.half : fpsMap ? fpsMap.limit : CFG.arena + .2;}
 var hemiLight = null, sunLight = null;   // 环境灯光（环境主题会调整它们）
 
 // ---------------------------------------------------------------- 环境主题（每 10 波变化）
@@ -1798,6 +1869,12 @@ function* buildEnvironmentSteps(mode) {
 
   // ===== 干树（沙漠枯树 + 绿洲树）=====
   function tree(cx, cz, dry) {
+    if (window.FishScenery && FishScenery.has('DatePalm') && (!dry || cx===42 || cx===-30)) {
+      var palm = FishScenery.place(scene,'DatePalm',cx,0,cz,(cx+cz)*.84,1.08);
+      obstacles.push({mesh:palm,min:new THREE.Vector3(cx-1.3,0,cz-1.3),max:new THREE.Vector3(cx+1.3,4.2,cz+1.3)});
+      wallMeshes.push(palm);
+      return;
+    }
     var g = FishArt.palm(cx, cz, dry), trunk = g.userData.trunk;
     scene.add(g);
     obstacles.push({ mesh: trunk, min: new THREE.Vector3(cx - 1.3, 0, cz - 1.3), max: new THREE.Vector3(cx + 1.3, 4.2, cz + 1.3) });
@@ -1859,6 +1936,7 @@ function buildEnvironment(mode){var steps=buildEnvironmentSteps(mode);while(!ste
 
 /** 卸载游戏场景（回主菜单时调用）：移除地图 / 灯光 / 云等全部环境对象并释放几何 */
 function unloadGameScene() {
+  clearTideRun();
   if(storyRuntime){storyRuntime.dispose();storyRuntime=null;}
   storyViewMaterials.forEach(function(m){m.dispose();});storyViewMaterials.clear();
   storyHome=null;setStoryHud(false);debugCameraOverride=null;
@@ -1912,11 +1990,12 @@ function buildMiniMap() {
   // 静态建筑/障碍
   for (var i = 0; i < obstacles.length; i++) {
     var o = obstacles[i];
-    if(fpsMap&&(o.kind==='terrain'||o.kind==='roof'))continue;
+    if(fpsMap&&(o.kind==='terrain'||o.kind==='roof'||o.kind==='arch'))continue;
     var x0 = (o.min.x + extent) * pxPerM, z0 = (o.min.z + extent) * pxPerM;
     var w = (o.max.x - o.min.x) * pxPerM, h = (o.max.z - o.min.z) * pxPerM;
     var col = '#b89a68';
-    if (o.min.y > 2) col = fpsMap ? 'rgba(190,167,128,0.25)' : 'rgba(96,104,122,0.95)';
+    if (fpsMap&&o.kind==='landmark') col = '#e3b76e';
+    else if (o.min.y > 2) col = fpsMap ? 'rgba(190,167,128,0.25)' : 'rgba(96,104,122,0.95)';
     else if (o.mesh && o.mesh.geometry && o.mesh.geometry.type === 'DodecahedronGeometry') col = '#9a8a70';
     else if (o.mesh && o.mesh.geometry && o.mesh.geometry.type === 'CylinderGeometry') col = '#7a6a48';
     x.fillStyle = col;
@@ -1924,7 +2003,7 @@ function buildMiniMap() {
   }
   if (fpsMap) {
     x.font='bold 28px sans-serif';x.textAlign='center';x.fillStyle='#fff0c6';
-    fpsMap.zones.forEach(function(p){x.fillText(p.short,(p.x+extent)*pxPerM,(p.z+extent)*pxPerM);});
+    if(!(gameMode==='pvp'&&PVP.rules==='conquest'))fpsMap.zones.forEach(function(p){x.fillText(p.short,(p.x+extent)*pxPerM,(p.z+extent)*pxPerM);});
     ['red','blue'].forEach(function(team){var z=fpsMap.baseZ*(team==='red'?1:-1);x.fillStyle=team==='red'?'#ff9282':'#80c8ff';x.fillRect((extent-14)*pxPerM,(extent+z-3)*pxPerM,28*pxPerM,6*pxPerM);});
   }
   minimap.off = off;
@@ -1967,6 +2046,8 @@ function drawMiniMap() {
     x.fillStyle='#ff5750';x.beginPath();x.arc(sp[0],sp[1],3.2,0,Math.PI*2);x.fill();
   }
   x.globalAlpha=1;
+  if(tideRun&&gameMode==='endless')tideRun.radar(x,toScreen);
+  if(flagView)flagView.map(x,toScreen,false,C,scale);
   // Boss：橙色描边的红色大圆点
   if (boss) {
     var bp = toScreen(boss.mesh.position.x, boss.mesh.position.z);
@@ -2060,7 +2141,7 @@ function fieldMapBase(side){
   fpsMap.solids.forEach(function(s){
     if(s.kind==='terrain'||s.kind==='roof'||s.kind==='arch'||s.min.y>6)return;
     var x=at(s.min.x),z=at(s.min.z),w=s.w*scale,d=s.d*scale;
-    ctx.fillStyle=s.kind==='crate'||s.kind==='prop'?'#a58966':'#243942';ctx.fillRect(x,z,w,d);
+    ctx.fillStyle=s.kind==='landmark'?'#cc9955':s.kind==='crate'||s.kind==='prop'?'#a58966':'#243942';ctx.fillRect(x,z,w,d);
     if(w>6&&d>6){ctx.strokeStyle='#77908d';ctx.lineWidth=1;ctx.strokeRect(x+.5,z+.5,w-1,d-1);}
   });
   function label(x,z,text,ink,major){
@@ -2069,7 +2150,8 @@ function fieldMapBase(side){
     ctx.fillStyle=ink;ctx.fillText(text,at(x),at(z)+1);
   }
   var names={A:'A 高台',MID:'中门',B:'B 城堡',SHORT:'短桥',UPPER:'上洞',LOWER:'下洞',LONG:'长街',PIT:'低坑'};
-  fpsMap.zones.forEach(function(zone){var major=zone.short==='A'||zone.short==='B';label(zone.x,zone.z,names[zone.short]||zone.name,major?'#ffde94':'#dae5d9',major);});
+  if(conquest){names.A='高台';names.B='城堡';}
+  fpsMap.zones.forEach(function(zone){if(conquest&&(zone.short==='POOL'||zone.short==='SHORT'))return;var major=zone.short==='A'||zone.short==='B';label(zone.x,zone.z,names[zone.short]||zone.name,major?'#ffde94':'#dae5d9',major);});
   ['red','blue'].forEach(function(team){
     var sign=team==='red'?1:-1,baseZ=fpsMap.baseZ*sign;ctx.fillStyle=team==='red'?'#b57868':'#6b9db2';
     rect(-13,baseZ-2,26,4);label(0,baseZ-sign*5.5,team==='red'?'红方基地':'蓝方基地',team==='red'?'#ffba9e':'#a8e2f7',false);
@@ -2082,11 +2164,13 @@ function drawFieldMap(){
   var cv=dom.fieldMapCanvas,ctx=cv.getContext('2d'),side=cv.width,extent=minimap.extent,scale=side/(extent*2);
   function project(x,z){return [(x+extent)*scale,(z+extent)*scale];}
   ctx.drawImage(fieldMapBase(side),0,0);
+  if(flagView)flagView.map(ctx,project,true,side/2,scale);
   var px=player.pos.x,pz=player.pos.z,p=project(px,pz);
   var name=pz>53?'红方南区':pz< -57?'蓝方北区':'中路街区';
   if(pz<=53&&pz>=-57){
     var distance=23*23;
-    fpsMap.zones.forEach(function(zone){var d=(zone.x-px)**2+(zone.z-pz)**2;if(d<distance){distance=d;name=zone.name;}});
+    fpsMap.zones.forEach(function(zone){var d=(zone.x-px)**2+(zone.z-pz)**2;if(d<distance){distance=d;name=conquest?({A:'东高台',B:'西城堡',SHORT:'天桥',LONG:'东长街',PIT:'低坑',POOL:'月池'}[zone.short]||zone.name):zone.name;}});
+    if(conquest)conquest.flags.forEach(function(f){if(Math.hypot(f.x-px,f.z-pz)<f.r+2&&Math.abs(f.y-player.pos.y)<1.25)name=f.id+' · '+f.name;});
   }
   if(dom.fieldLocation.textContent!==name)dom.fieldLocation.textContent=name;
   enemies.forEach(function(actor){if(actor.isBot&&actor.alive)drawRadarActor(ctx,actor,project,4.1);});
@@ -2127,7 +2211,7 @@ function spreadNow() {
 var scopeHeld=false,scopeInputHeld=false,scopeBlend=0,reconReadyAt=0,reconActiveUntil=0,reconFx=null,sniperCycle=null;
 function scopeContext(){return state==='playing'&&player.hp>0&&gameMode!=='story'&&currentWeapon==='sniper'&&!weaponSwitch&&!ammo.reloading&&!grenadeAction&&!hasDeathView();}
 function canScope(){return scopeContext()&&!sniperCycle;}
-function closeScope(immediate,keepInput){scopeHeld=false;if(!keepInput)scopeInputHeld=false;reconActiveUntil=0;if(immediate){scopeBlend=0;if(camera){camera.fov=72;camera.updateProjectionMatrix();}var el=document.getElementById('sniper-scope');if(el)el.classList.add('hidden');if(document.body)document.body.classList.remove('sniper-scoped');}}
+function closeScope(immediate,keepInput){scopeHeld=false;if(!keepInput)scopeInputHeld=false;if(immediate){scopeBlend=0;if(camera){camera.fov=72;camera.updateProjectionMatrix();}var el=document.getElementById('sniper-scope');if(el)el.classList.add('hidden');if(document.body)document.body.classList.remove('sniper-scoped');}}
 function cancelSniperCycle(){sniperCycle=null;}
 function beginSniperCycle(){sniperCycle={time:0,reloadQueued:false};closeScope(true,true);if(gun.group)gun.group.visible=true;updateGogglesHUD();}
 function updateSniperCycle(dt){
@@ -2139,7 +2223,7 @@ function updateSniperCycle(dt){
   if(old<FishSniperCycle.lockAt&&sniperCycle.time>=FishSniperCycle.lockAt)Sfx.boltClose();
   if(sniperCycle.time>=FishSniperCycle.duration){var reloadQueued=sniperCycle.reloadQueued;cancelSniperCycle();if(reloadQueued)requestReload();if(scopeInputHeld&&canScope())scopeHeld=true;}
 }
-function reconEligible(){return FishEquipment.canRecon({pvp:gameMode==='pvp'&&pvpCanAct(),alive:player.hp>0&&state==='playing',character:localCharacter&&localCharacter.characterId,goggles:player.goggles,weapon:currentWeapon,scoped:scopeHeld&&scopeBlend>.95&&canScope()});}
+function reconEligible(){return FishEquipment.canRecon({pvp:gameMode==='pvp'&&pvpCanAct(),alive:player.hp>0&&state==='playing',character:localCharacter&&localCharacter.characterId,goggles:player.goggles});}
 function activateRecon(){
   if(!reconEligible())return false;
   if(PVP.clock<reconReadyAt){showNotice('侦察冷却 · '+Math.ceil(reconReadyAt-PVP.clock)+' 秒');return false;}
@@ -2256,7 +2340,13 @@ function syncDeathCamera(dt){
 }
 function syncCamera() {
   if (debugCameraOverride) return;   // 调试：截图/俯瞰场景时不让相机跟随玩家
-  if(gameMode==='story'&&storyHome){syncStoryCamera();return;}
+  if(gameMode==='story'&&storyHome){
+    if(storyRuntime&&storyRuntime.driving()){storyRuntime.chase(camera);return;}
+    if(storyRuntime&&storyRuntime.step==='host'&&storyRuntime.state.modal==='dialog'){
+      camera.position.set(.92,1.29,.55);camera.lookAt(2.15,1,-.45);return;
+    }
+    if(!storyFirst()){syncStoryCamera();return;}
+  }
   if(hasDeathView()){syncDeathCamera(0);return;}
   var offX = 0, offY = 0, roll = 0, pitchOff = 0;
 
@@ -2304,6 +2394,7 @@ function syncCamera() {
   offY=Math.min(offY,.08);
   camera.position.set(player.pos.x + offX, player.pos.y + eyeHeightNow() + offY, player.pos.z);
   camera.rotation.set(player.pitch + pitchOff, player.yaw, roll);
+  if(storyRuntime&&storyRuntime.step==='pod'&&storyRuntime.state.modal==='dialog')camera.lookAt(0,1.66,-35);
 }
 
 // 摄像机反馈衰减（每帧调用）
@@ -2346,11 +2437,13 @@ function buildGun() {
   gun.rifleGroup = FishCombat.playerWeapon('rifle');
   gun.sniperGroup = FishCombat.playerWeapon('sniper');
   gun.knifeGroup = FishCombat.playerWeapon('knife');
-  gun.group.add(gun.pistolGroup,gun.rifleGroup,gun.sniperGroup,gun.knifeGroup);
+  gun.lmgGroup=FishCombat.playerWeapon('lmg');gun.fishpistolGroup=FishCombat.playerWeapon('fishpistol');
+  gun.group.add(gun.pistolGroup,gun.fishpistolGroup,gun.rifleGroup,gun.lmgGroup,gun.sniperGroup,gun.knifeGroup);
   gun.flashMesh = FishCombat.flashMesh();
   gun.light = new THREE.PointLight(0xffc46e,0,5,2);
   gun.group.add(gun.flashMesh,gun.light);
   combatFx = FishCombat.effects(scene);
+  if(window.FishArcadeFX)FishArcadeFX.attach(scene,function(){return save.settings.particles;});
   applyWeaponVisual();
 }
 
@@ -2372,8 +2465,12 @@ function buildParticles() {
   particles.mesh.frustumCulled=false;scene.add(particles.mesh);
 }
 
+function printBurst(kind,p,tint,height){
+  if(window.FishArcadeFX&&p&&save.settings.particles)FishArcadeFX.burst(kind,p.x,(p.y||0)+(height||0),p.z,tint);
+}
 function spawnBurst(pos,hex,count,power) {
   if(!particles || !save.settings.particles)return;
+  if(count>=10&&count<=20&&power>=3)printBurst('impact',pos,hex);
   var c=new THREE.Color(hex);
   for(var i=0;i<count;i++) {
     var idx=particles.cursor;particles.cursor=(idx+1)%particles.max;
@@ -2418,7 +2515,9 @@ function makeFishMaterial(tex) {
 
 // ---------------------------------------------------------------- 骨骼角色 / 分部位受击 / 武器扫掠
 var localCharacter=null,viewCharacter=null,lastPartHit=null,ragdollSystem=null,localCorpse=null;
-function equipHeadgear(owner,rig,helmet,goggles,character){
+function equipHeadgear(owner,rig,helmet,goggles,character,chest){
+  owner.chest=chest===FishEquipment.chestId?chest:null;owner.kitSkin=character;
+  if(window.FishChest)FishChest.equip(rig,owner.chest);
   var gear=FishEquipment.normalizeKit({helmet:helmet,goggles:goggles});equipHelmet(owner,rig,gear.helmet,character);owner.goggles=FishEquipment.createGoggles(gear.goggles);
   if(gear.goggles&&rig&&window.FishGoggles)owner.goggles.object=FishGoggles.attach(rig);if(owner===player)updateGogglesHUD();
 }
@@ -2442,6 +2541,7 @@ function dropHelmet(owner,direction){
   if(owner===player)updateHelmetHUD();
 }
 function helmetDamage(owner,damage,source){
+  damage=FishEquipment.bodyDamage(owner.chest,owner.kitSkin,damage,source);
   var result=FishEquipment.protect(owner.helmet,damage,source);
   if(result.protected){
     var rig=owner===player?localCharacter:owner.character,head=rig&&rig.bones.Head;
@@ -2482,9 +2582,10 @@ function startEnemyRagdoll(e,killer,blast){
 function clearLocalCorpse(){if(!localCorpse)return;if(ragdollSystem)ragdollSystem.remove(localCorpse);localCorpse.rig.dispose();localCorpse=null;}
 function startLocalCorpse(killer){
   cancelSniperCycle();
-  closeScope(true);
+  closeScope(true);reconActiveUntil=0;
   if(!localCharacter||localCorpse)return;
   var corpse=FishCharacters.create({weapon:gameMode==='pvp'&&currentWeapon!=='knife'?'unarmed':currentWeapon,character:localCharacter.characterId});corpse.root.position.copy(localCharacter.root.position);corpse.root.quaternion.copy(localCharacter.root.quaternion);scene.add(corpse.root);corpse.copyPoseFrom(localCharacter);
+  if(window.FishChest)FishChest.equip(corpse,player.chest);
   var direction=killer&&killer.mesh?player.pos.clone().sub(killer.mesh.position):new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));direction.y=0;direction.normalize();
   dropHelmet(player,direction);
   // The local corpse has a separate skeleton. Transfer the worn goggles in
@@ -2518,27 +2619,31 @@ function ensurePlayerCharacter(){
 function disposePlayerCharacter(){
   cancelSniperCycle();
   if(localCharacter)localCharacter.dispose();if(viewCharacter)viewCharacter.dispose();localCharacter=viewCharacter=null;
-  player.helmet=null;player.goggles=null;closeScope();updateHelmetHUD();updateGogglesHUD();
+  player.chest=null;reconActiveUntil=0;player.helmet=null;player.goggles=null;closeScope();updateHelmetHUD();updateGogglesHUD();
 }
 function cancelPlayerMelee(){if(localCharacter)localCharacter.cancelAttack();if(viewCharacter)viewCharacter.cancelAttack();gun.knifeAnim=null;}
 function syncLocalCharacter(dt){
   if(!localCharacter)return;
   localCharacter.root.position.copy(player.pos);localCharacter.root.rotation.y=player.yaw+Math.PI;
-  localCharacter.root.visible=player.hp>0;
+  localCharacter.root.visible=player.hp>0&&!(storyRuntime&&storyRuntime.driving());
   var speed=Math.hypot(player.motion.x,player.motion.z),yaw=player.yaw+Math.PI;
-  var params={weapon:gameMode==='story'?'unarmed':currentWeapon,speed:speed,forward:Math.sin(yaw)*player.motion.x+Math.cos(yaw)*player.motion.z,side:Math.cos(yaw)*player.motion.x-Math.sin(yaw)*player.motion.z,
-    grounded:player.onGround,crouch:crouchT>.5,pitch:gameMode==='story'?0:player.pitch,reload:gameMode!=='story'&&ammo.reloading,reloadDuration:weaponDef().reloadTime};
+  var params={weapon:storyFirst()?storyRuntime.state.bag.held:gameMode==='story'?'unarmed':currentWeapon,speed:speed,forward:Math.sin(yaw)*player.motion.x+Math.cos(yaw)*player.motion.z,side:Math.cos(yaw)*player.motion.x-Math.sin(yaw)*player.motion.z,
+    grounded:player.onGround,crouch:crouchT>.5,pitch:gameMode==='story'&&!storyFirst()?0:player.pitch,reload:gameMode!=='story'&&ammo.reloading,reloadDuration:playerReloadTime()};
   if(sniperCycle&&gameMode!=='story')params.boltTime=sniperCycle.time;
   if(gameMode!=='story'&&grenadeAction)params.grenadeTime=grenadeAction.animTime;
   else if(currentWeapon==='grenade')params.grenadeTime=FishCharacters.grenade.pin_pull_seconds;
   params.grenadeHeld=currentWeapon==='grenade'&&(grenadeAction?!grenadeAction.released:nadeCount>0);
-  if(gameMode==='story'){params.grenadeTime=undefined;params.grenadeHeld=false;}
-  localCharacter.update(dt,params);viewCharacter.root.visible=gameMode!=='story';
-  if(gameMode!=='story')viewCharacter.update(dt,Object.assign({},params,{crouch:false}));
-  gun.pistolGroup.visible=gun.rifleGroup.visible=gun.sniperGroup.visible=gun.knifeGroup.visible=false;
+  if(gameMode==='story'){
+    params.grenadeTime=undefined;params.grenadeHeld=false;
+    if(storyFirst()&&WEAPONS[params.weapon]){params.reload=storyRuntime.state.reload>0;params.reloadDuration=WEAPONS[params.weapon].reloadTime;}
+  }
+  localCharacter.update(dt,params);viewCharacter.root.visible=gameMode!=='story'||!!(storyFirst()&&params.weapon!=='unarmed');
+  if(viewCharacter.root.visible)viewCharacter.update(dt,Object.assign({},params,{crouch:false}));
+  if(gameMode==='story'){localCharacter.finishAttack();viewCharacter.finishAttack();}
+  gun.lmgGroup.visible=gun.fishpistolGroup.visible=gun.pistolGroup.visible=gun.rifleGroup.visible=gun.sniperGroup.visible=gun.knifeGroup.visible=false;
   if(viewCharacter.weapon){gun.muzzleTip=viewCharacter.weapon.muzzleTip;var tip=gun.muzzleTip.getWorldPosition(new THREE.Vector3());gun.group.worldToLocal(tip);gun.flashMesh.position.copy(tip);gun.light.position.copy(tip);}
 }
-function enemyWeaponId(e){return e.isBot?e.brain.weapon:e.kind==='healer'||e.kind==='bomber'?'unarmed':e.ranged?'pistol':'sword';}
+function enemyWeaponId(e){return e.isBot?e.brain.weapon:e.kind==='healer'||e.kind==='bomber'?'unarmed':e.ranged?'fishpistol':'sword';}
 function syncEnemyCharacter(e,dt){
   if(!e.character||!e.alive)return;
   var p=e.mesh.position,dx=e.charDX||0,dz=e.charDZ||0,speed=e.charSpeed||0;
@@ -2550,13 +2655,14 @@ function syncEnemyCharacter(e,dt){
   var pitch=Math.atan2(aim.y-(p.y-.45),Math.hypot(aim.x-p.x,aim.z-p.z));
   e.character.update(dt,{weapon:id,speed:attack?0:speed,forward:Math.sin(e.charYaw)*dx+Math.cos(e.charYaw)*dz,side:Math.cos(e.charYaw)*dx-Math.sin(e.charYaw)*dz,
     boltTime:e.isBot&&id==='sniper'?PVP.clock-e.brain.lastSniperShot:undefined,
-    grenadeTime:e.grenadeAction?e.grenadeAction.t:undefined,grounded:e.isBot?e.brain.motion.onGround:e.kind!=='splitter'||Math.abs(Math.sin(e.jumpPhase||0))<.1,reload:e.isBot&&e.brain.reload>0,reloadDuration:PVP_WEAPON_DEFS[id]&&PVP_WEAPON_DEFS[id].reloadTime,
-    aim:id==='rifle'||id==='sniper'||id==='pistol'||id==='fishpistol'?aim:null,pitch:0});
+    grenadeTime:e.grenadeAction?e.grenadeAction.t:undefined,grounded:e.isBot?e.brain.motion.onGround:e.kind!=='splitter'||Math.abs(Math.sin(e.jumpPhase||0))<.1,reload:e.isBot&&e.brain.reload>0,reloadDuration:PVP_WEAPON_DEFS[id]&&FishEquipment.reloadSeconds(PVP_WEAPON_DEFS[id],e.chest,e.pvpSkin),
+    aim:id==='lmg'||id==='rifle'||id==='sniper'||id==='pistol'||id==='fishpistol'?aim:null,pitch:0});
   if(e.isBot){e.pvpWeapon=id;e.gunMesh=e.character.weapon;}else if(e.ranged){e.gunMesh=e.character.weapon;e.swordMesh=null;}else{e.swordMesh=e.character.weapon;e.gunMesh=null;}
   if(e.character.weapon&&e.character.weapon.flash)e.character.weapon.flash.visible=e.shotFlash>0;
   updateEnemyShadow(e,1.3*(e.isChild?.72:1));
 }
 function characterRay(e,o,d,max,pad){
+  if(e.rig)return FishHitboxes.raycast(o,d,e.rig.capsules,max,pad);
   if(e.character){e.character.updateCapsules();return FishHitboxes.raycast(o,d,e.character.capsules,max,pad);}
   var t=raySphere(o,d,e.mesh.position,CFG.fishHitRadius*(e===boss?CFG.bossSizeMul:1));return t>=0&&t<=max?{distance:t,part:'chest',multiplier:1,point:o.clone().addScaledVector(d,t)}:null;
 }
@@ -2565,7 +2671,7 @@ function recordPartHit(hit,damage,target){lastPartHit={part:hit.part,multiplier:
 function bodyCapsules(e){
   if(e==='player')return localCharacter?localCharacter.capsules:[];
   if(e.character)return e.character.capsules;
-  // Boss keeps its illustration; a separate body capsule lets blades physically touch it.
+  if(e.rig)return e.rig.capsules;
   var p=e.mesh.position;return [{part:'chest',multiplier:1,a:{x:p.x,y:p.y-1.2,z:p.z},b:{x:p.x,y:p.y+1.2,z:p.z},radius:1.5}];
 }
 function resolveBlade(rig,owner,oldBodies){
@@ -2591,6 +2697,7 @@ function resolveBlade(rig,owner,oldBodies){
       else if(target.kind==='shield'&&target.shieldHp>0){target.shieldHp--;if(target.shieldHp<=0&&target.shieldMesh)target.shieldMesh.visible=false;}
       else if(target.isBot){pvpDamageBot(target,dmg,owner==='player'?true:owner,{damageType:'melee',hit:hit});if(owner==='player'&&target.alive)showHitmarker(false);}
       else{target.hp-=dmg;if(target.hp<=0)killFish(target,new THREE.Vector3(hit.point.x,hit.point.y,hit.point.z));}
+      printBurst('impact',hit.point,0x82edff);
       spawnBurst(new THREE.Vector3(hit.point.x,hit.point.y,hit.point.z),0xc8ecff,atk.heavy?16:8,3);
       playSfx('swordHit',owner==='player'?.65:.25);if(owner==='player')flashCrosshair();
     });
@@ -2616,6 +2723,7 @@ function updateCharacters(dt){
 
 
 function removeEnemyVisual(e) {
+  if(e.rig){e.rig.dispose();e.rig=null;}
   clearBotGrenade(e,false);
   clearEnemyRagdoll(e);
   stopEnemyVoice(e);
@@ -2658,10 +2766,10 @@ function pickSpawnPos(minDistFromPlayer) {
   return new THREE.Vector3(rand(-20, 20), 0, rand(-20, 20));
 }
 
-function spawnFish(pos, kind) {
+function spawnFish(pos, kind, shooter) {
   kind = kind || 'normal';
   // 特殊敌人一律为近战型（自爆/护盾/治疗/分裂），只有常规鱼会随机成射手
-  var ranged = (kind === 'normal') && (Math.random() < CFG.fishRangedChance);
+  var ranged = kind==='normal' && (shooter===undefined?Math.random()<CFG.fishRangedChance:shooter);
   var e = {
     kind: kind,
     mesh: new THREE.Group(),
@@ -2761,15 +2869,22 @@ function startWave(n) {
   wave.number = n;
   wave.state = 'fighting';
   wave.timer = 0;
-  rollChallenge();                 // B3：本波随机挑战目标（有概率出现，失败无惩罚）
-  var comp = buildWaveComposition(currentStage());
-  wave.total = comp.length;
-  for (var i = 0; i < comp.length; i++) {
-    // 自爆鱼必须离玩家足够远（否则一出生就贴脸点火）
-    var spawnDist = (comp[i] === 'bomber') ? CFG.bomberMinSpawnDist : 20;
-    var e = spawnFish(pickSpawnPos(spawnDist), comp[i]);
-    e.waveTag = n;                                   // 标记归属波次，用于清波判定
+  var comp=buildWaveComposition(currentStage()),run=getTideRun(),occupied=[],courier=null;
+  wave.total=comp.length;
+  var side=(n-1)%5;
+  // Each chapter has a different formation. Stagger starting distances so arrival times differ.
+  var shooters=Math.round(comp.length*[.32,.46,.28,.22,.41][side]);
+  for(var i=0;i<comp.length;i++){
+    var min=side===3?17:20,far=(i%3===2?13:5);
+    var q=run&&run.normal.spawn(player.pos,min,min+far,n*3+i,occupied);
+    var spawn=q?new THREE.Vector3(q.x,0,q.z):pickSpawnPos(min);
+    var ranged=comp[i]==='normal'&&shooters>0&&i%2===1;
+    if(ranged)shooters--;
+    var e=spawnFish(spawn,comp[i],ranged);
+    e.waveTag=n;occupied.push(e.mesh.position);
+    if(!courier&&comp[i]==='normal')courier=e;
   }
+  if(run)run.start(n,courier);
   if (waveTheme) {
     showDialog('主题波 · ' + waveTheme.label, waveTheme.tip, 4000);
   } else {
@@ -2794,6 +2909,7 @@ function updateWaveDisplay(){
   if(!dom.wavePanel)return;
   var visible=gameMode==='endless'&&activeWorldMode==='endless'&&state==='playing';
   dom.wavePanel.hidden=!visible;if(!visible)return;
+  tideHud();
   var phase=wave.state,bossNext=phase==='cleared'&&wave.number%CFG.bossEveryWaves===0;
   var signal=bossNext?'boss':phase,title,count,fraction;
   if(worldArt&&worldArt.detail&&worldArt.detail.setSignal)worldArt.detail.setSignal(signal);
@@ -2909,49 +3025,9 @@ function segmentHitsObstacle(ax, ay, az, bx, by, bz) {
   return false;
 }
 
-function hasLineOfSight(fx, fy, fz) {
-  var eyeY = player.pos.y + CFG.eyeHeight;
-  return !segmentHitsObstacle(fx, fy, fz, player.pos.x, eyeY, player.pos.z);
+function hasLineOfSight(fx,fy,fz){
+  return !segmentHitsObstacle(fx,fy,fz,player.pos.x,player.pos.y+eyeHeightNow(),player.pos.z);
 }
-
-var _fishDir = new THREE.Vector3();
-// 障碍物阻挡检测：按目标飞行高度带判定（矮箱可飞越，墙体/建筑/顶棚挡路）
-function blocksAt(x, z, yLow, yHigh, pad) {
-  for (var i = 0; i < obstacles.length; i++) {
-    var o = obstacles[i];
-    if (o.max.y <= yLow || o.min.y >= yHigh) continue;
-    if (x > o.min.x - pad && x < o.max.x + pad && z > o.min.z - pad && z < o.max.z + pad) return true;
-  }
-  return false;
-}
-
-// 敌人寻路移动：直线优先，遇障沿墙滑动，正面堵死则左右偏转绕行
-function moveFishAvoiding(e, tx, tz, speed, dt, yLow, yHigh, pad) {
-  var px = e.mesh.position.x, pz = e.mesh.position.z;
-  var dx = tx - px, dz = tz - pz;
-  var dist = Math.sqrt(dx * dx + dz * dz);
-  if (dist < 1e-4) return;
-  var nx = dx / dist, nz = dz / dist;
-  var sx = nx * speed * dt, sz = nz * speed * dt;
-  if (!blocksAt(px + sx, pz + sz, yLow, yHigh, pad)) {
-    e.mesh.position.x = px + sx; e.mesh.position.z = pz + sz; return;
-  }
-  if (!blocksAt(px + sx, pz, yLow, yHigh, pad)) { e.mesh.position.x = px + sx; return; }
-  if (!blocksAt(px, pz + sz, yLow, yHigh, pad)) { e.mesh.position.z = pz + sz; return; }
-  // 正对障碍：向左右各尝试偏转角度找通路（绕行）
-  for (var a = 0.8; a <= 2.4; a += 0.4) {
-    for (var k = 1; k >= -1; k -= 2) {
-      var ang = a * k;
-      var ca = Math.cos(ang), sa = Math.sin(ang);
-      var rx = nx * ca - nz * sa, rz = nx * sa + nz * ca;
-      var qx = px + rx * speed * dt, qz = pz + rz * speed * dt;
-      if (!blocksAt(qx, qz, yLow, yHigh, pad)) {
-        e.mesh.position.x = qx; e.mesh.position.z = qz; return;
-      }
-    }
-  }
-}
-
 // ---------------------------------------------------------------- 存活角色实体碰撞
 var actorFrame=[];
 function livingBodies(){
@@ -2985,188 +3061,73 @@ function separateEnemies(dt){
 }
 
 function updateEnemies(dt) {
-  var baseChase = CFG.fishChaseSpeed + Math.min(CFG.fishChaseBonus, kills * 0.15);
-  for (var i = 0; i < enemies.length; i++) {
-    var e = enemies[i];
-    if (e.isBot) continue;             // AI 玩家由 updatePvpBots 单独驱动
-
-    // 死亡重生
-    if (!e.alive) {
-      if (e.groundShadow) e.groundShadow.visible = false;
-      e.respawnTimer -= dt;
-      if (e.respawnTimer <= 0) {
-        var sp = pickSpawnPos(24);
-        e.mesh.position.set(sp.x, e.baseY, sp.z);
-        e.alive = true;
-        e.hp = enemyHpNow;         // 按当前成长血量重生
-        e.state = 'patrol';
-        e.ranged = Math.random() < CFG.fishRangedChance;
-        e.speedMul = e.ranged ? 1.0 : CFG.fishSpeedMul;
-        e.fireTimer = rand(0.2, 0.6);
-        // 枪与剑必须互斥显示：重生会重新随机形态，两者都要同步（曾经只同步枪，导致远程鱼同时握枪持剑）
-        if (e.gunMesh) e.gunMesh.visible = e.ranged;
-        if (e.swordMesh) e.swordMesh.visible = !e.ranged;
-        e.swingT = -1;                 // 重生时清理挥剑动画状态
-        e.waypoint.set(rand(-43, 43), 0, rand(-43, 43));
-        e.waitTimer = 0; e.attackTimer = 0; e.lostTimer = 0;
-        e.mesh.visible = true;
+  if(gameMode!=='endless')return;
+  var run=getTideRun();if(!run)return;
+  run.update(dt);
+  var speed=CFG.fishChaseSpeed+Math.min(CFG.fishChaseBonus,kills*.15);
+  for(var i=0;i<enemies.length;i++){
+    var e=enemies[i];if(e.isBot||!e.alive)continue;
+    if(e.state==='patrol'&&(e.seeCheckTimer>100||(e.waitTimer>100&&e.mesh.position.x===e.waypoint.x&&e.mesh.position.z===e.waypoint.z)))continue;
+    var p=e.mesh.position;
+    e.attackTimer=Math.max(0,e.attackTimer-dt);
+    if(e.stunned>0){e.stunned-=dt;e.state='patrol';continue;}
+    if(e.character&&e.character.attack)continue;
+    if(e.kind==='bomber'&&e.fuseTimer>=0){
+      e.fuseTimer-=dt;if(e.fuseTimer<=0)explodeBomber(e);continue;
+    }
+    var info=run.think(e,dt,(e.ranged?24:CFG.fishDetectRange)*envMul('enemyDetectMul'),playingTime>CFG.graceTime);
+    var direct=info.direct,d=info.d,goal=info.goal;
+    e.state=direct?'chase':'patrol';
+    var sight=direct&&!segmentHitsObstacle(p.x,1.35,p.z,player.pos.x,player.pos.y+1,player.pos.z);
+    if(e.kind==='healer'){
+      e.healTimer-=dt;
+      var ally=null,weight=Infinity;
+      for(var j=0;j<enemies.length;j++){
+        var other=enemies[j];if(other===e||!other.alive||other.kind==='healer')continue;
+        var v=other.mesh.position,dist=Math.hypot(v.x-p.x,v.z-p.z);
+        var priority=dist-(other.hp<(other.eliteHp||enemyHpNow)?60:0)-(other.kind==='shield'?4:0);
+        if(priority<weight){weight=priority;ally=other;}
       }
+      if(ally){
+        var target=ally.mesh.position,cap=ally.eliteHp||enemyHpNow;
+        var reachable=Math.hypot(p.x-target.x,p.z-target.z)<=CFG.healerRange&&!segmentHitsObstacle(p.x,1.1,p.z,target.x,1.1,target.z);
+        if(!reachable)run.move(e,target,speed*.88,dt);
+        else if(e.healTimer<=0&&ally.hp<cap){
+          e.healTimer=CFG.healerInterval;
+          ally.hp=Math.min(cap,ally.hp+Math.max(CFG.healerAmount,Math.ceil(cap*CFG.healerHealPercent)));
+          printBurst('heal',target,0x60ff97);spawnBurst(target,0x7cf08a,16,3.4);playEnemyVoice(e,'heal',.5);
+        }else if(direct&&d<6)run.move(e,run.flank(e,d,true),speed*.7,dt);
+      }else run.move(e,goal,speed*.63,dt);
       continue;
     }
-
-    if(e.character&&e.character.attack){e.attackTimer=Math.max(0,e.attackTimer-dt);continue;}
-    // ---- 自爆鱼：冲锋 → 2 米内点火定身 → 3 秒引信后自爆（爬行者式）----
-    if (e.kind === 'bomber') {
-      if (e.fuseTimer >= 0) {
-        // 引信已点燃：原地定身（不再移动），等待爆炸
-        e.fuseTimer -= dt;
-        if (e.fuseTimer <= 0) explodeBomber(e);
-        continue;
-      }
-      var bdx = player.pos.x - e.mesh.position.x;
-      var bdz = player.pos.z - e.mesh.position.z;
-      var bDist = Math.sqrt(bdx * bdx + bdz * bdz);
-      e.state = 'chase';                 // 复用追击配色：身体发红警示玩家
-      if (bDist > 0.5) {
-        moveFishAvoiding(e, player.pos.x, player.pos.z, CFG.bomberChargeSpeed * e.speedMul, dt, 1.0, 1.7, 0.8);
-        clampFish(e);
-      }
-      if (bDist <= CFG.bomberTriggerRange) {
-        e.fuseTimer = CFG.bomberFuseTime;   // 点火：进入引信倒计时
-        startBomberFuse(e);
-        playEnemyVoice(e, 'bomberAlert', 0.7);   // 点火播报：「奶奶滴，我跟你爆了！」
-      }
+    if(e.kind==='bomber'){
+      if(sight&&d<=CFG.bomberTriggerRange){
+        e.fuseTimer=CFG.bomberFuseTime;startBomberFuse(e);playEnemyVoice(e,'bomberAlert',.7);
+      }else run.move(e,goal,direct?CFG.bomberChargeSpeed*e.speedMul:speed*.95,dt);
       continue;
     }
-
-    // ---- 治疗鱼：奔向受伤的同伴为其回血（不主动攻击，玩家应优先击杀）----
-    if (e.kind === 'healer') {
-      e.healTimer -= dt;
-      var healTarget = null, healDist = 1e9;
-      var maxHpNow = Math.min(CFG.enemyHpMax, enemyHpNow);
-      for (var hi = 0; hi < enemies.length; hi++) {
-        var other = enemies[hi];
-        if (other === e || !other.alive) continue;
-        if ((other.hp || 1) >= maxHpNow) continue;                    // 满血的不治
-        var hd = Math.sqrt(Math.pow(other.mesh.position.x - e.mesh.position.x, 2) +
-                           Math.pow(other.mesh.position.z - e.mesh.position.z, 2));
-        if (hd < healDist) { healDist = hd; healTarget = other; }
-      }
-      if (healTarget) {
-        e.state = 'chase';                                            // 复用追击红色警示
-        if (healDist > CFG.healerRange) {
-          moveFishAvoiding(e, healTarget.mesh.position.x, healTarget.mesh.position.z,
-            CFG.fishChaseSpeed * 0.85, dt, 1.0, 1.6, 0.8);
-          clampFish(e);
-        } else if (e.healTimer <= 0) {
-          e.healTimer = CFG.healerInterval;
-          // 按目标生命上限的百分比治疗（下限 healerAmount），否则永远追不上玩家的输出节奏
-          var healAmt = Math.max(CFG.healerAmount, Math.ceil(maxHpNow * CFG.healerHealPercent));
-          healTarget.hp = Math.min(maxHpNow, (healTarget.hp || 1) + healAmt);
-          spawnBurst(healTarget.mesh.position, 0x7cf08a, 16, 3.4);    // 绿色治疗特效
-          playEnemyVoice(e, 'heal', 0.5);                             // 治疗鱼台词（绑定到治疗鱼）
-          debugLog('治疗鱼为 ' + enemyName(healTarget) + ' 回复了 ' + healAmt + ' 点生命', 'dbg-hit');
-        }
-      } else {
-        // 无伤员：远离战斗游荡
-        e.state = 'patrol';
-        e.waitTimer -= dt;
-        if (e.waitTimer <= 0) {
-          e.waypoint.set(rand(-40, 40), 0, rand(-40, 40));
-          e.waitTimer = rand(1.5, 3.0);
-        }
-        moveFishAvoiding(e, e.waypoint.x, e.waypoint.z, CFG.fishPatrolSpeed, dt, 1.05, 1.75, 0.7);
-        clampFish(e);
-      }
+    if(!direct){
+      run.move(e,goal,speed*(e.memory&&e.memory.until>run.time() ? .95 : .68)*(e.isChild?1.22:1),dt);
       continue;
     }
-
-    var dx = player.pos.x - e.mesh.position.x;
-    var dz = player.pos.z - e.mesh.position.z;
-    var dist = Math.sqrt(dx * dx + dz * dz);
-    // 三维距离：近战攻击判定包含高度差（玩家站上箱子/顶棚/墙时，处于高处的鱼咬不到）
-    var dy3 = (player.pos.y + 1.0) - e.mesh.position.y;
-    var dist3 = Math.sqrt(dist * dist + dy3 * dy3);
-    var eyeY = e.baseY + 0.4;
-
-    e.seeCheckTimer -= dt;
-
-    if (e.state === 'patrol') {
-      if (e.seeCheckTimer <= 0) {
-        e.seeCheckTimer = 0.2;
-        if (playingTime > CFG.graceTime && dist < CFG.fishDetectRange * envMul('enemyDetectMul') && hasLineOfSight(e.mesh.position.x, eyeY, e.mesh.position.z)) {
-          e.state = 'chase';
-          e.lostTimer = 0;
-          e.chaseRemaining = CFG.rangedAdvanceDistance;   // 射手：只向前推进 1 米
-        }
+    if(e.ranged){
+      run.move(e,run.flank(e,d,true),speed*(d>14?.89:d<7?.84:.45),dt);
+      e.fireTimer-=dt;
+      if(sight&&e.fireTimer<=0){
+        e.fireTimer=CFG.rangedFireInterval;
+        fireFishBullet(e);
       }
-      var wdx = e.waypoint.x - e.mesh.position.x;
-      var wdz = e.waypoint.z - e.mesh.position.z;
-      var wdist = Math.sqrt(wdx * wdx + wdz * wdz);
-      if (wdist < 0.7) {
-        e.waitTimer -= dt;
-        if (e.waitTimer <= 0) {
-          e.waypoint.set(rand(-43, 43), 0, rand(-43, 43));
-          e.waitTimer = rand(0.6, 2.2);
-        }
-      } else {
-        moveFishAvoiding(e, e.waypoint.x, e.waypoint.z, CFG.fishPatrolSpeed * e.speedMul, dt, 1.05, 1.75, 0.7);
-        clampFish(e);
+    }else if(sight&&Math.hypot(d,player.pos.y+1-p.y)<1.38){
+      e.state='attack';
+      if(e.attackTimer<=0&&e.character){
+        e.attackTimer=CFG.fishAttackInterval;e.pulse=.25;
+        e.character.equip('sword');e.character.startAttack(false);
       }
-    } else if (e.state === 'chase') {
-      if (e.seeCheckTimer <= 0) {
-        e.seeCheckTimer = 0.25;
-        if (dist < CFG.fishLoseRange && hasLineOfSight(e.mesh.position.x, eyeY, e.mesh.position.z)) e.lostTimer = 0;
-        else e.lostTimer += 0.25;
-        if (e.lostTimer > 1.2) {
-          e.state = 'patrol';
-          e.waypoint.set(rand(-43, 43), 0, rand(-43, 43));
-          e.waitTimer = rand(0.5, 1.5);
-        }
-      }
-      if (e.state === 'chase') {
-        var chaseSpeed = baseChase * e.speedMul;
-        if (e.ranged) {
-          // 远程射手：发现玩家后只向前推进 1 米（不管距离多远），走完立即站桩射击
-          if (e.chaseRemaining === undefined) e.chaseRemaining = CFG.rangedAdvanceDistance;
-          if (e.chaseRemaining > 0) {
-            var oldX = e.mesh.position.x, oldZ = e.mesh.position.z;
-            moveFishAvoiding(e, player.pos.x, player.pos.z, chaseSpeed, dt, 1.05, 1.75, 0.7);
-            clampFish(e);
-            var moved = Math.sqrt(
-              Math.pow(e.mesh.position.x - oldX, 2) + Math.pow(e.mesh.position.z - oldZ, 2));
-            e.chaseRemaining -= moved;
-          }
-          e.fireTimer -= dt;
-          if (e.fireTimer <= 0) {
-            e.fireTimer = CFG.rangedFireInterval;
-            fireFishBullet(e);
-          }
-        } else if (dist3 < 1.38) {
-          e.state = 'attack'; e.attackTimer = 0;
-        } else {
-          moveFishAvoiding(e, player.pos.x, player.pos.z, chaseSpeed, dt, 1.05, 1.75, 0.7);
-          clampFish(e);
-        }
-      }
-    } else if (e.state === 'attack') {
-      e.attackTimer -= dt;
-      if (dist3 > 1.55) {
-        e.state = 'chase';
-      } else if (e.attackTimer <= 0) {
-        e.attackTimer = CFG.fishAttackInterval;
-        e.pulse = 0.25;
-        // AI only requests an attack; the animated blade must actually touch a body capsule.
-        if(e.character){e.character.equip('sword');e.character.startAttack(false);}
-
-      }
+    }else{
+      var side=e.kind!=='shield'&&e.tideId%3!==0&&d>5&&d<14;
+      run.move(e,side?run.flank(e,d,false):goal,speed*e.speedMul*(e.kind==='shield'?.78:1),dt);
     }
   }
-}
-
-function clampFish(e) {
-  e.mesh.position.x = clamp(e.mesh.position.x, -CFG.arena, CFG.arena);
-  e.mesh.position.z = clamp(e.mesh.position.z, -CFG.arena, CFG.arena);
 }
 
 function updateFishVisuals(dt) {
@@ -3175,6 +3136,7 @@ function updateFishVisuals(dt) {
     if(!e.alive){if(e.groundShadow)e.groundShadow.visible=false;continue;}
     if(e.isBot)continue;
     if(e.kind==='splitter'&&state==='playing')e.jumpPhase=(e.jumpPhase||0)+dt*(Math.PI*2/CFG.splitterJumpPeriod);
+    if(e.fuseHalo)e.fuseHalo.visible=e.fuseTimer>=0;
     if(e.kind==='bomber'&&e.fuseHalo&&e.fuseTimer>=0){var blink=.5+.5*Math.sin(time*16);e.fuseHalo.scale.setScalar(1+.12*blink);e.fuseHalo.children.forEach(function(p){p.material.opacity=.2+.7*blink;});}
     var distance=player.pos.distanceTo(e.mesh.position);
     if(!e.nearAnnounced&&distance<6){e.nearAnnounced=true;playEnemyVoice(e,e.kind==='bomber'?'bomberAlert':e.kind==='shield'?'shieldNear':'meleeNear',.4);}else if(distance>8)e.nearAnnounced=false;
@@ -3201,9 +3163,9 @@ function killFish(e, hitPoint) {
   if (e.kind === 'splitter') {
     for (var si = 0; si < CFG.splitterSpawnCount; si++) {
       var sang = rand(0, Math.PI * 2);
-      var sp = spawnFish(new THREE.Vector3(
+      var sp = spawnFish(safeAddPosition(new THREE.Vector3(
         e.mesh.position.x + Math.cos(sang) * 1.3, 0,
-        e.mesh.position.z + Math.sin(sang) * 1.3), 'normal');
+        e.mesh.position.z + Math.sin(sang) * 1.3)), 'normal');
       sp.waveTag = e.waveTag;
       sp.hp = 1;                      // 分裂出的小鱼只有 1 点生命
       sp.isChild = true;              // 子鱼：不计分、不计连杀、不掉战利品
@@ -3225,7 +3187,6 @@ function killFish(e, hitPoint) {
     unlockAchievement('firstBlood');     // 成就：初次猎杀
     bumpStat('totalKills', 1);           // 累计击杀（千鱼斩）
     addComboPoints(CFG.comboFishPoints); // 连杀 +1 点
-    advanceChallenge();                  // B3：推进挑战目标（击杀 N 只）
   }
   // 回血来源①：连杀 SSS 增益（击杀回复 2% 最大生命）
   var lifeSteal = comboBonus().lifesteal;
@@ -3627,8 +3588,10 @@ function fireFishBullet(e) {
   // 从枪口发射（贴图爪爪上的枪管口；无枪时兜底平面中心）
   var from = new THREE.Vector3();
   if (e.gunMesh && e.gunMesh.muzzleTip) {
-    if(e.character){e.character.aimAt(_aimTarget.set(player.pos.x,player.pos.y+1,player.pos.z));e.character.fire();}else FishCombat.aimWeapon(e.gunMesh,_aimTarget.set(player.pos.x,player.pos.y+1,player.pos.z),0);
+    if(e.character){e.character.aimAt(_aimTarget.set(player.pos.x,player.pos.y+1,player.pos.z));}else FishCombat.aimWeapon(e.gunMesh,_aimTarget.set(player.pos.x,player.pos.y+1,player.pos.z),0);
     e.gunMesh.muzzleTip.getWorldPosition(from);
+    if(segmentHitsObstacle(e.mesh.position.x,1.35,e.mesh.position.z,from.x,from.y,from.z)||segmentHitsObstacle(from.x,from.y,from.z,player.pos.x,player.pos.y+1,player.pos.z))return;
+    if(e.character)e.character.fire();
   } else {
     from.copy(e.mesh.position);
   }
@@ -3700,7 +3663,7 @@ function requestReload() {
   }
   ammo.reloading = true;
   closeScope();
-  ammo.reloadTimer = weaponDef().reloadTime;   // 换弹时长取当前武器（手枪 1.5s / 步枪 2.0s）
+  ammo.reloadTimer = playerReloadTime();
   Sfx.reloadStart();
 }
 
@@ -3794,6 +3757,7 @@ function addReserve(n, weapon) {
 /** 武器负重对移速的影响：
     步枪大扩容弹夹 -5% 基础移速；步枪弹鼓 -10% 当前移速 */
 function weaponSpeedPenalty() {
+  if (weaponDef().moveMul) return {base:weaponDef().moveMul,final:1};
   if (currentWeapon !== 'rifle') return { base: 1, final: 1 };
   var t = magTier.rifle || 0;
   return {
@@ -4506,6 +4470,7 @@ function pickupItem(it, index) {
     updateHUD();
   }
   updateAmmoHUD();
+  printBurst(it.type==='health'?'heal':'item',it.mesh.position,it.type==='health'?0x51ffaf:0xffd74b);
   FishArt.disposeTree(it.mesh);
   items.splice(index, 1);
 }
@@ -4559,18 +4524,18 @@ function makeBossLauncher() {
 }
 
 // ---------------------------------------------------------------- Boss 变体
-// 按阶段切换 Boss 类型：复用同一立绘，换武器模型与 AI 模式（共 5 种）
+// 每五波切换一件潮汐圣物。阶段独立控制成长、解锁和色调。
 var BOSS_VARIANTS = [
-  { name: '超级蓝色大肥鱼', mode: 'rocket',  hpMul: 1.0,  speedMul: 1.0,  tint: 0xffffff, tip: '半跟踪火箭弹' },
-  { name: '狂暴冲锋鱼',     mode: 'charge',  hpMul: 1.15, speedMul: 1.75, tint: 0xffd8d8, tip: '高速冲撞' },
-  { name: '召唤祭司鱼',     mode: 'summon',  hpMul: 0.9,  speedMul: 0.85, tint: 0xd8c8ff, tip: '召唤鱼群' },
-  { name: '重炮台鱼',       mode: 'barrage', hpMul: 1.25, speedMul: 0.55, tint: 0xc8d8ff, tip: '三连扇形炮' },
-  { name: '分裂母鱼',       mode: 'split',   hpMul: 1.2,  speedMul: 1.0,  tint: 0xc8ffd8, tip: '半血分裂' },
+  { name: '潮汐领主 · 逐浪', mode: 'rocket',  hpMul: 1.0,  speedMul: 1.0,  tint: 0xffffff, tip: '半跟踪火箭弹' },
+  { name: '潮汐领主 · 破浪',     mode: 'charge',  hpMul: 1.15, speedMul: 1.75, tint: 0xffd8d8, tip: '高速冲撞' },
+  { name: '潮汐领主 · 唤潮',     mode: 'summon',  hpMul: 0.9,  speedMul: 0.85, tint: 0xd8c8ff, tip: '召唤鱼群' },
+  { name: '潮汐领主 · 铁壁',       mode: 'barrage', hpMul: 1.25, speedMul: 0.55, tint: 0xc8d8ff, tip: '三连扇形炮' },
+  { name: '潮汐领主 · 分潮',       mode: 'split',   hpMul: 1.2,  speedMul: 1.0,  tint: 0xc8ffd8, tip: '半血分裂' },
 ];
 
-/** 当前阶段对应的 Boss 变体（阶段 1~5 依次对应 5 种） */
+/** 每次击败后轮换形态，五种一轮。 */
 function bossVariantNow() {
-  var idx = clamp(currentStage() - 1, 0, BOSS_VARIANTS.length - 1);
+  var idx = bossKillCount % BOSS_VARIANTS.length;
   return BOSS_VARIANTS[idx];
 }
 
@@ -4602,7 +4567,7 @@ function makeBossWeapon(variant) {
   return makeBossLauncher();     // rocket / split 用火箭筒
 }
 
-/** 生成 Boss；forceVariant 可强制指定变体索引（开发者模式 / 测试用），不传则按当前阶段 */
+/** 生成 Boss；forceVariant 可强制指定变体索引（开发者模式 / 测试用），不传则按本局击败顺序轮换 */
 function spawnBoss(forceVariant) {
   if (boss) return;
   // 从四个固定空旷区域中随机选一个，区域内随机偏移（距离玩家至少 12 米避免贴脸）
@@ -4617,21 +4582,30 @@ function spawnBoss(forceVariant) {
   if (!pick) pick = new THREE.Vector3(pts[0][0], 0, pts[0][1]);
   var pos = pick;
   var variant = (forceVariant === undefined || forceVariant === null)
-    ? bossVariantNow()                                   // 默认：按当前阶段
+    ? bossVariantNow()                                   // 默认：按本局顺序
     : BOSS_VARIANTS[clamp(forceVariant, 0, BOSS_VARIANTS.length - 1)];   // 指定变体
-  var mesh = new THREE.Mesh(
-    FishArt.fishGeometry(CFG.fishSize * CFG.bossSizeMul),
-    makeFishMaterial(enemyTexture('boss', false))
-  );
-  mesh.castShadow = true;
-  FishArt.fishDetails(mesh, CFG.fishSize * CFG.bossSizeMul, fishTex);
-  mesh.position.set(pos.x, 3.0, pos.z);
-  var weapon = makeBossWeapon(variant);
-  // 模型自带统一握持比例；朝向由 updateBossWeaponAim 独立控制。
-  mesh.add(weapon);
+  var run=getTideRun(),rig=window.FishTideBoss&&FishTideBoss.create(variant.mode,currentStage());
+  if(run){
+    var stand=run.big.nearest(pos);
+    if(!stand||Math.hypot(stand.x-player.pos.x,stand.z-player.pos.z)<12)stand=run.big.spawn(player.pos,15,24,wave.number,[]);
+    if(stand)pos.set(stand.x,0,stand.z);
+    run.clearGoals();
+  }
+  var mesh,weapon;
+  if(rig){mesh=rig.mesh;weapon=rig.weapon;}
+  else{
+    mesh=new THREE.Mesh(FishArt.fishGeometry(CFG.fishSize*CFG.bossSizeMul),makeFishMaterial(enemyTexture('boss',false)));
+    mesh.castShadow=true;FishArt.fishDetails(mesh,CFG.fishSize*CFG.bossSizeMul,fishTex);
+    weapon=makeBossWeapon(variant);mesh.add(weapon);
+  }
+  var castMark=new THREE.Mesh(new THREE.RingGeometry(1.39,1.49,60),
+    new THREE.MeshBasicMaterial({color:0xffab34,side:THREE.DoubleSide,transparent:true,opacity:.91,depthWrite:false}));
+  castMark.rotation.x=-Math.PI/2;castMark.visible=false;mesh.add(castMark);
+  mesh.position.set(pos.x,3,pos.z);
   scene.add(mesh);
   var bossHpNow = Math.round(bossHpNext * variant.hpMul);
   boss = {
+    rig:rig,castMark:castMark,telegraph:0,stunned:0,motionT:0,releaseTime:0,
     variant: variant,
     mode: variant.mode,
     tint: variant.tint,
@@ -4649,6 +4623,7 @@ function spawnBoss(forceVariant) {
     summonTimer: 4.5,                    // 祭司鱼：首次召唤倒计时
     splitDone: false,                    // 分裂母鱼：是否已分裂
   };
+  updateBossWeaponAim();
   boss.groundShadow = FishArt.shadow(CFG.fishSize * CFG.bossSizeMul);
   scene.add(boss.groundShadow);
   spawnBossEntranceFx(pos);              // 出场演出：地面扩散光圈 + 光柱
@@ -4667,6 +4642,7 @@ var bossFx = [];
 
 /** Boss 登场：三层地面扩散光环 + 中心上升光柱 */
 function spawnBossEntranceFx(pos) {
+  printBurst('boss',pos,0xffae41);
   for (var i = 0; i < 3; i++) {
     var mat = new THREE.MeshBasicMaterial({
       color: i === 0 ? 0xff6a6a : (i === 1 ? 0xffa050 : 0xffd890),
@@ -4727,11 +4703,14 @@ function clearBossFx() {
 }
 
 var _aimTarget = new THREE.Vector3();
-function updateBossWeaponAim() {
+function updateBossWeaponAim(posed) {
   if(!boss || !boss.weapon)return;
   var m=boss.mesh;
+  if(boss.rig){if(!posed)boss.rig.pose(boss,0,player.pos,boss.motionT||0);}
+  else{
   m.position.y=boss.baseY+Math.sin(time*2+boss.phase)*.5;
   m.rotation.set(0,player.yaw,Math.sin(time*2.6+boss.phase)*.045,'YXZ');
+  }
   m.updateWorldMatrix(true,true);
   _aimTarget.set(player.pos.x,player.pos.y+CFG.eyeHeight,player.pos.z);
   if(boss.mode==='summon'){
@@ -4739,10 +4718,13 @@ function updateBossWeaponAim() {
     _aimTarget.y=m.position.y+9;
   } else if(boss.mode==='charge'){
     if(boss.chargeT>0 && boss.chargeDir){
-      _aimTarget.set(m.position.x+boss.chargeDir.x*15,player.pos.y+1.4,m.position.z+boss.chargeDir.z*15);
+      var reach=boss.rig?3.45:15;
+      _aimTarget.set(m.position.x+boss.chargeDir.x*reach,player.pos.y+1.03,m.position.z+boss.chargeDir.z*reach);
     } else {
       // 待机时举剑，冲锋时剑锋沿实际冲刺方向前指。
-      _aimTarget.y=m.position.y+7;
+      if(boss.rig){
+        _aimTarget.set(-3,1.36,2).applyMatrix4(m.matrixWorld);
+      }else _aimTarget.y=m.position.y+7;
     }
   }
   FishCombat.aimWeapon(boss.weapon,_aimTarget,CFG.bossBarrageSpread);
@@ -4780,7 +4762,7 @@ function explodeShell(s, index, byPlayer) {
   // 玩家（所有爆炸类型都伤）
   var pdx = center.x - player.pos.x, pdy = center.y - (player.pos.y + 1.0), pdz = center.z - player.pos.z;
   if (pdx * pdx + pdy * pdy + pdz * pdz <= R * R) {
-    damagePlayer(dmg, { name: '超级蓝色大肥鱼', atk: '火箭弹爆炸' });
+    damagePlayer(dmg, { name: boss?boss.variant.name:'潮汐领主', atk: '火箭弹爆炸' });
   }
   // 敌人：仅玩家击毁的空爆才会波及
   if (byPlayer) {
@@ -4853,7 +4835,7 @@ function updateBossShots(dt) {
       var dx = px - player.pos.x, dy = py - (player.pos.y + 1.0), dz = pz - player.pos.z;
       if (dx * dx + dy * dy + dz * dz < 0.65 * 0.65) {
         gone = true;
-        damagePlayer(bossBallDmgNow, { name: '超级蓝色大肥鱼', atk: '火箭弹' });   // 炮弹直击伤害（随成长，≤60）
+        damagePlayer(bossBallDmgNow, { name: boss?boss.variant.name:'潮汐领主', atk: '火箭弹' });   // 炮弹直击伤害（随成长，≤60）
         spawnBurst(m.position, 0xffd54a, 8, 2.5);
       }
     }
@@ -4873,7 +4855,7 @@ function updateBoss(dt) {
   if (gameMode === 'pvp') return;    // 对战模式没有 Boss
   // Boss 刷新已改由波次系统驱动（每清理 bossEveryWaves 波出现一次）
   if (!boss) return;
-  if (boss.frozen) return;           // 调试冻结（截图摆拍用）：位置与 AI 都不推进
+  if(boss.frozen||state!=='playing')return; // Pause the clip, target direction and attachments together.
   var m = boss.mesh,previousBlade=bossBladeVolume(),wasCharging=boss.chargeT>0;
   if (state === 'playing') {
     var dx = player.pos.x - m.position.x;
@@ -4882,107 +4864,112 @@ function updateBoss(dt) {
     var mode = boss.mode || 'rocket';
     var spd = CFG.fishChaseSpeed * CFG.bossSpeedMul * (boss.variant ? boss.variant.speedMul : 1);
 
-    if (mode === 'charge') {
-      // ===== 狂暴冲锋鱼：蓄势逼近 → 高速冲撞 =====
-      if (boss.chargeHitCd > 0) boss.chargeHitCd -= dt;
-      if (boss.chargeT > 0) {
-        boss.chargeT -= dt;
-        m.position.x += boss.chargeDir.x * CFG.bossChargeSpeed * dt;
-        m.position.z += boss.chargeDir.z * CFG.bossChargeSpeed * dt;
-        if (Math.random() < 0.6) spawnBurst(new THREE.Vector3(m.position.x, 0.35, m.position.z), 0xff8a5a, 2, 2.0);
-        if (boss.chargeT <= 0) boss.chargeCd = CFG.bossChargeInterval;
-      } else {
-        if (dist > 6) moveFishAvoiding({ mesh: m }, player.pos.x, player.pos.z, spd * 0.6, dt, 1.8, 4.2, 1.8);
-        boss.chargeCd -= dt;
-        if (boss.chargeCd <= 0 && dist < 26 && dist > 3.5) {
-          boss.chargeT = CFG.bossChargeTime;
-          boss.chargeDir = { x: dx / (dist || 1), z: dz / (dist || 1) };
-          boss.chargeHitCd = 0;
-          spawnBurst(m.position.clone(), 0xff6a3a, 20, 4.5);   // 蓄力爆闪
-          Sfx.bossShoot();
+    var run=getTideRun(),p=m.position;
+    var sight=hasLineOfSight(p.x,2.8,p.z);
+    var pressure=boss.hp<=boss.maxHp*.5?1.21:1;
+    boss.releaseTime=Math.max(0,boss.releaseTime-dt);
+    var tick=dt*pressure,castAt=mode==='charge'?.91:mode==='summon'?1.2:mode==='barrage'?1.08:.74;
+    boss.warnTime=castAt;
+    boss.telegraph=0;
+    if(boss.rushLane)boss.rushLane.visible=false;
+    function warn(timer,name){
+      if(timer>0&&timer<=castAt){boss.telegraph=timer;boss.castName=name;return true;}
+      return false;
+    }
+    function advance(goal,factor){
+      if(run&&(!boss.rig||boss.motionT>1.02)&&boss.releaseTime<.23)run.move(boss,goal,spd*factor,dt,true);
+    }
+    function reinforcements(count,split){
+      var occupied=enemies.filter(function(e){return e.alive;}).map(function(e){return e.mesh.position;});
+      var added=0;
+      for(var j=0;j<count&&occupied.length<12;j++){
+        var spot=run&&run.normal.spawn(p,3,7,j+wave.number,occupied.concat([player.pos]));
+        if(!spot)break;
+        var fish=spawnFish(new THREE.Vector3(spot.x,0,spot.z),'normal',j%3===2);
+        fish.waveTag=wave.number;fish.tideMinion=true;
+        if(split)fish.hp=Math.ceil(enemyHpNow*.5)+1;
+        occupied.push(fish.mesh.position);added++;
+        spawnBurst(fish.mesh.position,split?0x8cffb0:0xb08cff,12,3.2);
+      }
+      if(added)showNotice((split?'怒潮分裂':'潮汐召唤')+' · '+added+' 名增援');
+    }
+    if(boss.stunned>0){
+      boss.stunned=Math.max(0,boss.stunned-dt);
+    }else if(mode==='charge'){
+      boss.chargeHitCd=Math.max(0,(boss.chargeHitCd||0)-dt);
+      if(boss.chargeT>0){
+        var next={x:p.x+boss.chargeDir.x*CFG.bossChargeSpeed*dt,z:p.z+boss.chargeDir.z*CFG.bossChargeSpeed*dt};
+        if(run&&run.big.clear(p,next)){
+          p.x=next.x;p.z=next.z;boss.chargeT-=dt;
+          if(Math.random()<.44)spawnBurst(new THREE.Vector3(p.x,.22,p.z),0xff8a5a,2,2);
+        }else{boss.chargeT=0;boss.stunned=.85;}
+        if(boss.chargeT<=0)boss.chargeCd=CFG.bossChargeInterval;
+      }else if(!boss.rushLock&&(!sight||dist>CFG.bossChargeTime*CFG.bossChargeSpeed+2)){
+        boss.chargeCd=Math.max(castAt,boss.chargeCd-tick);
+        advance(player.pos,.78);
+      }else{
+        boss.chargeCd-=tick;
+        var facing={x:dx/(dist||1),z:dz/(dist||1)};
+        if(warn(boss.chargeCd,boss.rushLock?'路线锁定 · 向两侧闪避':'突进蓄力')){
+          if(boss.chargeCd<=.49&&!boss.rushLock)boss.rushLock=facing;
+        }else if(boss.chargeCd>0&&dist>5)advance(player.pos,.6);
+        if(boss.chargeCd<=0){
+          boss.chargeT=CFG.bossChargeTime;boss.chargeHitCd=0;
+          boss.chargeDir=boss.rushLock||facing;boss.rushLock=null;
+          spawnBurst(p.clone(),0xff6a3a,20,4.5);Sfx.bossShoot();
         }
       }
-    } else if (mode === 'summon') {
-      // ===== 召唤祭司鱼：保持距离 + 定时召唤鱼群 =====
-      if (dist < 11) {
-        moveFishAvoiding({ mesh: m }, m.position.x * 2 - player.pos.x, m.position.z * 2 - player.pos.z, spd * 0.7, dt, 1.8, 4.2, 1.8);
-      } else if (dist > 19) {
-        moveFishAvoiding({ mesh: m }, player.pos.x, player.pos.z, spd * 0.5, dt, 1.8, 4.2, 1.8);
+    }else if(mode==='summon'){
+      boss.summonTimer-=tick;
+      if(!warn(boss.summonTimer,'召唤 · 增援将至')){
+        if(!sight||dist>19)advance(player.pos,.62);
+        else if(dist<11)advance({x:p.x-dx,z:p.z-dz},.66);
       }
-      boss.summonTimer -= dt;
-      if (boss.summonTimer <= 0) {
-        boss.summonTimer = CFG.bossSummonInterval;
-        var summoned = 0;
-        for (var si = 0; si < CFG.bossSummonCount; si++) {
-          var sa2 = rand(0, Math.PI * 2), sr = rand(3, 6.5);
-          var sp2 = spawnFish(new THREE.Vector3(
-            clamp(m.position.x + Math.cos(sa2) * sr, -CFG.arena + 3, CFG.arena - 3), 0,
-            clamp(m.position.z + Math.sin(sa2) * sr, -CFG.arena + 3, CFG.arena - 3)), 'normal');
-          sp2.waveTag = wave.number;      // 归入当前波，清波判定正确
-          summoned++;
-          spawnBurst(sp2.mesh.position, 0xb08cff, 12, 3.2);
+      if(boss.summonTimer<=0){
+        boss.summonTimer=CFG.bossSummonInterval;boss.releaseTime=.58;
+        reinforcements(CFG.bossSummonCount,false);
+        playEnemyVoice(boss,'bossDetect',.55);
+      }
+    }else{
+      var heavy=mode==='barrage';
+      if(!sight){
+        boss.fireTimer=Math.max(castAt,boss.fireTimer-tick);
+        advance(player.pos,1);
+      }else{
+        boss.fireTimer-=tick;
+        if(!warn(boss.fireTimer,heavy?'扇形齐射':'潮弹蓄力')&&dist>(heavy?16:9))advance(player.pos,1);
+        if(boss.fireTimer<=0){
+          boss.fireTimer=heavy?CFG.bossBarrageInterval:CFG.bossShootInterval;boss.releaseTime=.58;
+          fireBossBall(0);
+          if(heavy){fireBossBall(-CFG.bossBarrageSpread);fireBossBall(CFG.bossBarrageSpread);}
         }
-        showNotice('召唤祭司鱼召来了 ' + summoned + ' 条肥鱼！');
-        playEnemyVoice(boss,'bossDetect',0.55);
-        if (boss.weapon && boss.weapon.orb) boss.weapon.orb.scale.set(1.7, 1.7, 1.7);
       }
-      if (boss.weapon && boss.weapon.orb && boss.weapon.orb.scale.x > 1) {
-        var os = Math.max(1, boss.weapon.orb.scale.x - dt * 2.2);
-        boss.weapon.orb.scale.set(os, os, os);
-      }
-    } else if (mode === 'barrage') {
-      // ===== 重炮台鱼：原地压制 + 三连扇形齐射 =====
-      if (dist > 16) moveFishAvoiding({ mesh: m }, player.pos.x, player.pos.z, spd, dt, 1.8, 4.2, 1.8);
-      boss.fireTimer -= dt;
-      if (boss.fireTimer <= 0) {
-        boss.fireTimer = CFG.bossBarrageInterval;
-        fireBossBall(0);
-        fireBossBall(-CFG.bossBarrageSpread);
-        fireBossBall(CFG.bossBarrageSpread);
-      }
-    } else {
-      // ===== 火箭 / 分裂母鱼：常规追击 + 半跟踪炮弹 =====
-      if (dist > 8) moveFishAvoiding({ mesh: m }, player.pos.x, player.pos.z, spd, dt, 1.8, 4.2, 1.8);
-      boss.fireTimer -= dt;
-      if (boss.fireTimer <= 0) {
-        boss.fireTimer = CFG.bossShootInterval;
-        fireBossBall();
-      }
-      // 分裂母鱼：血量过半暴走，分裂出一批小鱼
-      if (mode === 'split' && !boss.splitDone && boss.hp <= boss.maxHp * 0.5) {
-        boss.splitDone = true;
-        for (var pi2 = 0; pi2 < CFG.bossSplitCount; pi2++) {
-          var pa2 = rand(0, Math.PI * 2), prr = rand(2.5, 5.5);
-          var cp = spawnFish(new THREE.Vector3(
-            clamp(m.position.x + Math.cos(pa2) * prr, -CFG.arena + 3, CFG.arena - 3), 0,
-            clamp(m.position.z + Math.sin(pa2) * prr, -CFG.arena + 3, CFG.arena - 3)), 'normal');
-          cp.waveTag = wave.number;
-          cp.hp = Math.ceil(enemyHpNow * 0.5) + 1;
-          spawnBurst(cp.mesh.position, 0x8cffb0, 14, 3.6);
-        }
-        spawnBurst(m.position.clone(), 0x8cffb0, 34, 6.5);
-        showNotice('分裂母鱼半血暴走，分裂出 ' + CFG.bossSplitCount + ' 条小鱼！');
-        playEnemyVoice(boss,'split',0.85);
+      if(mode==='split'&&!boss.splitDone&&boss.hp<=boss.maxHp*.5){
+        boss.splitDone=true;
+        reinforcements(CFG.bossSplitCount,true);
+        spawnBurst(p.clone(),0x8cffb0,34,6.5);playEnemyVoice(boss,'split',.85);
       }
     }
-    m.position.x = clamp(m.position.x, -CFG.arena, CFG.arena);
-    m.position.z = clamp(m.position.z, -CFG.arena, CFG.arena);
   }
-  // 视觉：悬浮 + 广告牌 + 受击泛红
-  m.position.y = boss.baseY + Math.sin(time * 2.0 + boss.phase) * 0.5;
-  var wobble = Math.sin(time * 2.6 + boss.phase) * 0.045;
-  m.rotation.set(0, player.yaw, wobble, 'YXZ');
-  updateBossWeaponAim();
+  if(boss.rig)boss.rig.pose(boss,state==='playing'?dt:0,player.pos,boss.motionT||0);
+  updateBossWeaponAim(true);
+  if(run&&mode==='charge'&&boss.telegraph>0&&facing)run.markRush(boss,boss.rushLock||facing,CFG.bossChargeTime*CFG.bossChargeSpeed);
+  if(boss.castMark){
+    boss.castMark.visible=boss.telegraph>0||boss.stunned>0;
+    boss.castMark.position.y=.125-m.position.y;
+    boss.castMark.material.color.set(boss.stunned>0?0x54ffe2:0xff813c);
+    boss.castMark.scale.setScalar(boss.stunned>0?1:1+.64*boss.telegraph/boss.warnTime);
+  }
   if(state==='playing'&&wasCharging&&previousBlade&&localCharacter&&boss.chargeHitCd<=0){
     var blade=bossBladeVolume(),hit=FishHitboxes.sweep(previousBlade,blade,localCharacter.capsules,null,obstacles,m.position);
     if(hit){var damage=FishHitboxes.meleeDamage(blade.length,false,'enemy')*hit.multiplier;recordPartHit(hit,damage,'player');damagePlayer(damage,{name:boss.variant.name,atk:'冲锋刀刃 · '+hit.part});boss.chargeHitCd=1;camFx.shake=1;}
   }
   if(boss.weapon.orbit && state==='playing')boss.weapon.orbit.rotation.z+=dt*.8;
-  boss.hurt = Math.max(0, boss.hurt - dt);
-  m.material.color.set(boss.hurt > 0 ? 0xff8d8d : 0xffffff);
+  if(state==='playing')boss.hurt=Math.max(0,boss.hurt-dt);
+  if(m.material)m.material.color.set(boss.hurt > 0 ? 0xff8d8d : 0xffffff);
   // 血条（宽度 + 数值：当前/上限，直观看到成长后的上限变化）
   if (dom.bossFill) dom.bossFill.style.width = (boss.hp / boss.maxHp * 100) + '%';
-  if (dom.bossHpCur) dom.bossHpCur.textContent = String(boss.hp);
+  if (dom.bossHpCur) dom.bossHpCur.textContent = String(Math.max(0,Math.ceil(boss.hp)));
   if (dom.bossHpMax) dom.bossHpMax.textContent = String(boss.maxHp);
 }
 
@@ -4994,7 +4981,7 @@ function updateBossBar() {
         dom.bossName.firstChild.nodeType === 3) {
       dom.bossName.firstChild.nodeValue = boss.variant.name;
     }
-    if (dom.bossHpCur) dom.bossHpCur.textContent = String(boss.hp);
+    if (dom.bossHpCur) dom.bossHpCur.textContent = String(Math.max(0,Math.ceil(boss.hp)));
     if (dom.bossHpMax) dom.bossHpMax.textContent = String(boss.maxHp);
   }
 }
@@ -5004,8 +4991,19 @@ function hideBossBar() {
 
 function defeatBoss() {
   var pos = boss.mesh.position.clone();
+  // End the encounter cleanly. Unclaimed summons give no extra loot or combo.
+  for(var i=enemies.length-1;i>=0;i--){
+    var add=enemies[i];
+    if(add.tideMinion&&add.alive){
+      spawnBurst(add.mesh.position,0x84d5fb,7,2);
+      removeEnemyVisual(add);enemies.splice(i,1);
+    }
+  }
+  for(var j=0;j<bossShots.length;j++)FishArt.disposeTree(bossShots[j].mesh);
+  bossShots.length=0;
   removeEnemyVisual(boss);
   boss = null;
+  printBurst('boss',pos,0x77eaff);
   spawnBurst(pos, 0xffd54a, 40, 6.5);
   spawnBurst(pos, 0xffffff, 20, 4);
   score += CFG.bossScore;
@@ -5054,7 +5052,7 @@ function playerWeaponStock(){var stock={};Object.keys(weaponAmmo).forEach(functi
 function botWeaponStock(e){var b=e.brain,stock={};if(e.pvpPrimary)stock[e.pvpPrimary]={mag:b.magazines.rifle,reserve:b.reserves.rifle};if(e.pvpSidearm)stock[e.pvpSidearm]={mag:b.magazines.sidearm,reserve:b.reserves.sidearm};return stock;}
 function spawnDroppedWeapon(id,stock,rig,owner,thrown){
   if(!FishWeapons.firearm(id)||!rig)return null;
-  var object=FishPvpArt.weapon(id==='rifle'||id==='sniper'?id:'pistol');object.name='Dropped/'+id;
+  var object=FishPvpArt.weapon(id);object.name='Dropped/'+id;
   if(object.flash)object.remove(object.flash);var bounds=new THREE.Box3().setFromObject(object);
   var held=rig.weapon||rig.bones.Socket_Weapon;held.updateWorldMatrix(true,true);
   object.position.copy(held.getWorldPosition(new THREE.Vector3()));object.quaternion.copy(held.getWorldQuaternion(new THREE.Quaternion()));object.scale.copy(held.getWorldScale(new THREE.Vector3()));
@@ -5090,7 +5088,7 @@ function aimedDroppedWeapon(){
     if(d<nearest&&FishHitboxes.wallDistance(origin,direction,obstacles,d+.05)>=d-.04){nearest=d;best=rec;}
   });return best;
 }
-function pickupDecision(rec,ai){return FishWeapons.decide(ai?{primary:ai.pvpPrimary,secondary:ai.pvpSidearm}:weaponSlots,ai?botWeaponStock(ai):playerWeaponStock(),rec,reserveMaxNow,ai?{ai:true,favorite:ai.favoriteWeapon,sniperRole:ai.spawnPrimary==='sniper'}:{});}
+function pickupDecision(rec,ai){return FishWeapons.decide(ai?{primary:ai.pvpPrimary,secondary:ai.pvpSidearm}:weaponSlots,ai?botWeaponStock(ai):playerWeaponStock(),rec,function(id){return reserveMaxNow(id,ai);},ai?{ai:true,favorite:ai.favoriteWeapon,sniperRole:ai.spawnPrimary==='sniper'}:{});}
 function clearWeaponPickup(){
   weaponPickupTarget=null;var hint=document.getElementById('weapon-pickup');if(!hint)return;
   hint.hidden=true;hint.classList.add('hidden');if(hint.textContent)hint.textContent='';
@@ -5227,6 +5225,7 @@ function updateGrenades(dt) {
     if(result.expired){grenades.splice(i,1);explodeGrenade(gr);continue;}
     if(!gr.sleeping){var spin=Math.min(1,gr.vel.length()/6);gr.mesh.rotation.y+=dt*7*spin;gr.mesh.rotation.x+=dt*4.6*spin;}
     if(result.bounces&&gr.pos.distanceToSquared(player.pos)<35*35)Sfx.nadeBounce(result.impact);
+    if(result.bounces&&result.impact>1.7)printBurst('impact',gr.pos,0xffc885);
   }
 }
 
@@ -5234,10 +5233,14 @@ function explodeGrenade(gr) {
   var center = gr.mesh.position.clone();
   FishArt.disposeTree(gr.mesh);
   var visualRadius=nadeDamageNow().radius,blastRadius=gameMode==='pvp'?FishGrenadePhysics.blastRadius:visualRadius;
-  if(combatFx && save.settings.particles)combatFx.explosion(center,visualRadius,0xffc17a);
+  var deck=0;
+  if(gameMode==='pvp'&&pvpTactics&&pvpTactics.nav.levels){
+    pvpTactics.nav.levels(center.x,center.z).forEach(function(h){if(h<=center.y+.1)deck=Math.max(deck,h);});
+  }
+  if(combatFx&&save.settings.particles)combatFx.explosion(center,visualRadius,0xffc17a,deck);
   spawnBurst(center, 0xffa040, 26, 5.5*FishGrenadePhysics.blastScale);
   spawnBurst(center, 0xffe0a0, 10, 3*FishGrenadePhysics.blastScale);
-  spawnBurst(new THREE.Vector3(center.x, 0.15, center.z), 0xa08a6a, 12, 2.5*FishGrenadePhysics.blastScale);
+  spawnBurst(new THREE.Vector3(center.x, deck+.15, center.z), 0xa08a6a, 12, 2.5*FishGrenadePhysics.blastScale);
   playSfx('grenade', 0.72);   // 真实手雷爆炸声
   // 手雷数值（高爆手雷技能会提升伤害与半径）
   if(gameMode==='pvp'){
@@ -5315,11 +5318,11 @@ function shootOnce() {
   if (ammo.reloading) return;               // 换弹期间不能射击
   if (ammo.mag <= 0) { requestReload(); return; }          // 弹夹打空：自动换弹（或提示弹药耗尽）
   var wdef = weaponDef();
-  shootCd = wdef.shootInterval;
+  shootCd = wdef.shootInterval + (wdef.auto?Math.min(0,shootCd):0);
   ammo.mag -= 1;
   if(gameMode==='pvp'){PVP.protection=0;pvpTactics.noise(PVP.myTeam,player.pos,30);}
   // 真实枪声：每发子弹播放一次（连发与点射都一样）
-  playSfx(currentWeapon==='sniper'||currentWeapon==='rifle'?'rifleShot':'pistolShot',currentWeapon==='sniper'?.8:currentWeapon==='rifle'?.5:.6);
+  playSfx(wdef.key==='1'?'rifleShot':'pistolShot',currentWeapon==='sniper'?.8:wdef.key==='1'?.5:.6);
   updateAmmoHUD();
   gun.recoil = wdef.recoil;
   if(viewCharacter){viewCharacter.fire();localCharacter.fire();}
@@ -5329,7 +5332,7 @@ function shootOnce() {
   gun.flashMesh.visible = true;
   gun.flashMesh.material.opacity = .95;
   gun.flashMesh.rotation.z=rand(0,Math.PI*2);
-  gun.flashMesh.scale.setScalar(currentWeapon==='rifle'?1.15:.8);
+  gun.flashMesh.scale.setScalar(wdef.key==='1'?1.15:.8);
 
   camera.getWorldPosition(_rayOrigin);
   camera.getWorldDirection(_rayDir);
@@ -5365,9 +5368,8 @@ function shootOnce() {
     if(partHit&&partHit.distance<bestT){bestT=partHit.distance;best=e;bestPart=partHit;hitBoss=false;}
   }
   if (boss) {
-    var bc = boss.mesh.position;
-    var bt = raySphere(_rayOrigin, _rayDir, bc, CFG.fishHitRadius * CFG.bossSizeMul);
-    if (bt > 0 && bt < wallDist && bt < bestT) { bestT = bt; best = null; hitBoss = true; }
+    var bossHit=characterRay(boss,_rayOrigin,_rayDir,Math.min(wallDist,CFG.shootRange));
+    if(bossHit&&bossHit.distance<bestT){bestT=bossHit.distance;best=null;hitBoss=true;bestPart=bossHit;}
   }
   // 炮弹可被射击（累计 3 发击中触发空爆）
   var hitShell = null;
@@ -5380,7 +5382,7 @@ function shootOnce() {
     var visualT=Math.min(bestT,wallDist,CFG.shootRange);
     _hitPoint.copy(_rayOrigin).addScaledVector(_rayDir,visualT);
     var muzzlePos=gun.muzzleTip.getWorldPosition(new THREE.Vector3());
-    combatFx.tracer(muzzlePos,_hitPoint,currentWeapon==='rifle'?0xffe4af:0xc3f7f0,.012);
+    combatFx.tracer(muzzlePos,_hitPoint,currentWeapon==='lmg'||currentWeapon==='rifle'?0xffe4af:0xc3f7f0,.012);
     if(visualT<CFG.shootRange)combatFx.impact(_hitPoint,hitBoss||best?0xb5eeff:0xffdb9e);
   }
   if (hitShell) {
@@ -5396,13 +5398,15 @@ function shootOnce() {
   } else if (hitBoss) {
     _hitPoint.copy(_rayOrigin).addScaledVector(_rayDir, bestT);
     var rollB = rollGunDamage();       // 子弹伤害：技能升级 × 连杀评级 ×（暴击判定）
-    boss.hp -= rollB.damage;
+    var bossDamage=rollB.damage*(bestPart?bestPart.multiplier:1);
+    boss.hp-=bossDamage;
+    if(bestPart)recordPartHit(bestPart,bossDamage,'boss');
     if (rollB.isCrit) {
       spawnBurst(_hitPoint, 0xffe066, 14, 4.5);   // 暴击金色火花
-      showCritFeed(rollB.damage);
-      debugLog('暴击！对 Boss 造成 ' + rollB.damage.toFixed(1) + ' 点伤害', 'dbg-hit');
+      showCritFeed(bossDamage);
+      debugLog('暴击！对 Boss 造成 ' + bossDamage.toFixed(1) + ' 点伤害', 'dbg-hit');
     }
-    debugLog('你对 超级蓝色大肥鱼 造成了 ' + gunDamageNow().toFixed(1) + ' 点伤害（剩余 ' + Math.max(0, boss.hp).toFixed(1) + '）', 'dbg-hit');
+    debugLog('你对 '+boss.variant.name+' 造成了 ' + bossDamage.toFixed(1) + ' 点伤害（剩余 ' + Math.max(0, boss.hp).toFixed(1) + '）', 'dbg-hit');
     boss.hurt = 0.15;
     spawnBurst(_hitPoint, 0xffd54a, 10, 3.5);
     Sfx.bossHit();
@@ -5419,6 +5423,7 @@ function shootOnce() {
       flashCrosshair();
       if (best.shieldHp <= 0) {
         if (best.shieldMesh) best.shieldMesh.visible = false;
+        printBurst('shield',best.mesh.position,0x89dfff);
         spawnBurst(best.mesh.position, 0xb0eaff, 26, 5.5);   // 破盾碎裂
         showNotice('护盾已击破！');
       }
@@ -5489,13 +5494,11 @@ function shootOnce() {
 
 // ---------------------------------------------------------------- 伤害 / 结算
 // src = { name: 怪物名, atk: 攻击方式 }（Debug 日志用，可缺省）
-// ================================================================ 射击对战 · 歼灭战（单机 AI）
-// 规则照搬传统 FPS 歼灭战：红蓝两队回合制对抗，每回合淘汰对方全员得 1 分，
-// 先拿到 winRounds 分者获胜，最多 maxRounds 回合。单机版为「玩家 vs N 个 AI」。
+// 两种对战共用七局四胜、部署与复活。只有歼灭战消耗复活额度。
 var gameMode = 'endless';                  // 'endless' | 'pvp'
 var PVP = {
   active:false,over:false,resultWin:null,roundNum:1,myRounds:0,botRounds:0,maxRounds:7,winRounds:4,
-  roundState:'idle',prepareT:0,overT:0,myTeam:'blue',teamSkins:FishEquipment.normalize().skins,mySkin:FishEquipment.validSkin(null,'blue'),myHelmet:null,myGoggles:null,myPrimary:'rifle',helmetPlan:null,myWeapon:'pistol',teamSize:8,
+  roundState:'idle',prepareT:0,overT:0,myTeam:'blue',teamSkins:FishEquipment.normalize().skins,mySkin:FishEquipment.validSkin(null,'blue'),myHelmet:null,myChest:null,myGoggles:null,myPrimary:'rifle',helmetPlan:null,myWeapon:'pistol',teamSize:8,
   myKills:0,myDeaths:0,tickets:{red:24,blue:24},ticketLimit:24,respawnT:0,protection:0,
   difficulty:'normal',clock:0,hudT:0,roundTime:0,ticketMultiplier:3,lastGunSound:-1
 };
@@ -5504,6 +5507,7 @@ var PVP_SIDEARM_LIST=[{id:'pistol',name:'手枪',desc:'35 伤害 / 12 发 / 稳�
 var PVP_TEAM_OPTIONS=[6,8,12,16];
 var PVP_BOT_HP=100,PVP_PREPARE=3,PVP_VIEW_RANGE=48,PVP_RESPAWN=4;
 var pvpTactics=null,pvpActors=[],pvpBaseArt=null;
+var conquest=null,flagView=null,quickRules='elimination';
 var PVP_TEAM_NAMES=['蓝莓','小鲸','阿肥','海盐','浪花','小鱼干','珊瑚','泡泡','星砂','海螺','银鳍','浅滩','水母','潮汐','海风','灯塔'];
 var PVP_ENEMY_NAMES=['赤潮','暗流','深海','漩涡','礁石','寒潮','逆浪','沉船','潜流','白鲨','冰洋','浪涌','海啸','黑帆','鲸落','远洋'];
 function pvpSkinTex(id){return id==='melee'?enemyTexture('shield',false):id==='ranged'?enemyTexture('normal',true):fishTex;}
@@ -5511,15 +5515,55 @@ var hitmarkerTimer=null;
 function showHitmarker(kill){var el=document.getElementById('hitmarker');if(!el)return;el.classList.remove('show','kill');void el.offsetWidth;el.classList.add('show');if(kill)el.classList.add('kill');clearTimeout(hitmarkerTimer);hitmarkerTimer=setTimeout(function(){el.classList.remove('show','kill');},kill?260:180);}
 function makeTeamTag(name,team){
   var cv=document.createElement('canvas');cv.width=256;cv.height=64;var ctx=cv.getContext('2d');if(!ctx)return null;
-  ctx.fillStyle='rgba(39,24,27,.85)';ctx.fillRect(0,0,256,64);ctx.fillStyle=team==='blue'?'#9fd7ff':'#ffb6aa';ctx.fillRect(0,0,5,64);ctx.font='bold 29px Microsoft YaHei';ctx.textAlign='center';ctx.fillText(name,128,43);
+  var tone=team==='blue'?'#80d5ff':'#ff9786';
+  ctx.fillStyle='#08162bd9';ctx.fillRect(0,0,256,64);
+  ctx.fillStyle=tone;ctx.fillRect(0,0,9,64);ctx.fillRect(247,0,9,64);
+  ctx.font='bold 34px "Microsoft YaHei",sans-serif';ctx.textAlign='center';ctx.fillText(name,128,44,216);
   var tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
-  var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:true,depthWrite:false}));sp.scale.set(1.7,.425,1);sp.position.set(0,.88,0);return sp;
+  var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:true,depthWrite:false,toneMapped:false}));
+  sp.position.set(0,.88,0);sp.visible=false;return sp;
+}
+// Bound the on-screen footprint independently of FOV and distance. Nearer
+// allies own overlapping rectangles, with stable slot order for equal depths.
+var tagPoint=new THREE.Vector3(),tagCandidates=[];
+function layoutAllyTags(cam){
+  cam.updateMatrixWorld();tagCandidates.length=0;
+  var pixels=innerHeight*.5*cam.projectionMatrix.elements[5],watch=deathViewTarget();
+  for(var i=0;i<enemies.length;i++){
+    var e=enemies[i],tag=e.teamTag;if(!tag)continue;
+    tag.visible=false;if(!e.alive||e===watch)continue;
+    tagPoint.copy(e.mesh.position);tagPoint.y+=tag.position.y;tagPoint.applyMatrix4(cam.matrixWorldInverse);
+    var depth=-tagPoint.z;if(depth<1.5||depth>32)continue;
+    tagPoint.applyMatrix4(cam.projectionMatrix);
+    if(Math.abs(tagPoint.x)>1||Math.abs(tagPoint.y)>1)continue;
+    var u=tag.userData;
+    u.cx=tagPoint.x*innerWidth*.5;u.cy=tagPoint.y*innerHeight*.5;u.depth=depth;
+    if(Math.abs(u.cx)<66&&Math.abs(u.cy)<28)continue;
+    u.width=clamp(1.7*pixels/depth,58,96);
+    tagCandidates.push(tag);
+  }
+  tagCandidates.sort(function(a,b){return a.userData.depth-b.userData.depth;});
+  for(var k=0;k<tagCandidates.length;k++){
+    var t=tagCandidates[k],a=t.userData,hidden=false;
+    for(var j=0;j<k;j++){
+      var old=tagCandidates[j],b=old.userData;
+      if(old.visible&&Math.abs(a.cx-b.cx)<(a.width+b.width)*.5+3&&Math.abs(a.cy-b.cy)<(a.width+b.width)*.125+3){hidden=true;break;}
+    }
+    if(hidden)continue;
+    var w=a.width*a.depth/pixels;t.scale.set(w,w*.25,1);
+    t.material.opacity=save.settings.markerOpacity*clamp(Math.min((a.depth-1.5)*1.25,(32-a.depth)*.2),0,1);t.visible=true;
+  }
 }
 function pvpCanAct(){return gameMode!=='pvp'||(PVP.active&&PVP.roundState==='live'&&player.hp>0&&PVP.respawnT<=0);}
 function pvpPlayerActor(){return {id:'player',team:PVP.myTeam,alive:player.hp>0&&PVP.respawnT<=0,position:player.pos,eyeY:player.pos.y+eyeHeightNow(),aimY:localCharacter?localCharacter.capsules[1].a.y:player.pos.y+.9,lowY:player.pos.y+.35,yaw:player.yaw+Math.PI,hp:player.hp};}
-function pvpActor(e){var c=e.character&&e.character.capsules,head=c&&c[0],chest=c&&c[1];return {id:e.pvpId,team:e.team,alive:e.alive,position:e.mesh.position,baseY:e.baseY,eyeY:head?(head.a.y+head.b.y)*.5:e.mesh.position.y,aimY:chest?(chest.a.y+chest.b.y)*.5:e.mesh.position.y-.5,lowY:e.mesh.position.y-1,hp:e.hp,primary:e.pvpPrimary,sidearm:e.pvpSidearm,brain:e.brain,source:e,characterId:e.pvpSkin,goggles:e.goggles,recon:e.recon,attacking:!!(e.character&&e.character.attack),throwing:!!e.grenadeAction};}
+function pvpActor(e){var c=e.character&&e.character.capsules,head=c&&c[0],chest=c&&c[1];return {id:e.pvpId,team:e.team,alive:e.alive,position:e.mesh.position,baseY:e.baseY,eyeY:head?(head.a.y+head.b.y)*.5:e.mesh.position.y,aimY:chest?(chest.a.y+chest.b.y)*.5:e.mesh.position.y-.5,lowY:e.mesh.position.y-1,hp:e.hp,primary:e.pvpPrimary,sidearm:e.pvpSidearm,brain:e.brain,source:e,characterId:e.pvpSkin,chest:e.chest,goggles:e.goggles,recon:e.recon,attacking:!!(e.character&&e.character.attack),throwing:!!e.grenadeAction};}
 function pvpBuildActors(){pvpActors=enemies.filter(function(e){return e.isBot;}).map(pvpActor);pvpActors.push(pvpPlayerActor());return pvpActors;}
 function pvpSpawnPos(team,slot,owner){
+  if(conquest&&PVP.roundState==='live'){
+    var roster=enemies.filter(function(e){return e.isBot;}).map(pvpActor).concat(pvpPlayerActor());
+    var spot=conquest.deployment(team,slot,{id:owner===player?'player':owner.pvpId,brain:owner.brain},roster,pvpTactics);
+    if(spot)return spot;
+  }
   // 三排固定部署位。占用是硬约束，不能被敌方视线等评分抵消。
   var flip=team==='red'?1:-1,points=[];
   var columns=[0,-1,1,-2,2,-3,3,-4,4];
@@ -5539,12 +5583,12 @@ function pvpSpawnPos(team,slot,owner){
 function pvpResetLoadout(){
   resetDeathView();
   clearLocalCorpse();
-  cancelSniperCycle();closeScope();equipHeadgear(player,localCharacter,PVP.myHelmet,PVP.myGoggles,PVP.mySkin);
+  cancelSniperCycle();closeScope();reconActiveUntil=0;equipHeadgear(player,localCharacter,PVP.myHelmet,PVP.myGoggles,PVP.mySkin,PVP.myChest);
   cancelPlayerMelee();if(localCharacter)localCharacter.reset();if(viewCharacter)viewCharacter.reset();
   clearGrenadeAction();player.motion.set(0,0,0);
   cancelWeaponSwitch();resetKillMedal();
   ammo.reloading=false;ammo.reloadTimer=0;shootCd=0;knifeCd=0;spreadBloom=0;recoilSeq=0;lastCrossGap=-1;
-  Object.keys(PVP_WEAPON_DEFS).forEach(function(id){var w=PVP_WEAPON_DEFS[id];if(!w.magSize)return;weaponAmmo[id]={mag:w.magSize,reserve:w.magSize*w.reserveMagMul};});
+  Object.keys(PVP_WEAPON_DEFS).forEach(function(id){var w=PVP_WEAPON_DEFS[id];if(!w.magSize)return;weaponAmmo[id]={mag:w.magSize,reserve:reserveMaxNow(id)};});
   currentWeapon=PVP.myPrimary;ammo.mag=weaponAmmo[currentWeapon].mag;ammo.reserve=weaponAmmo[currentWeapon].reserve;ammo.magSize=PVP_WEAPON_DEFS[currentWeapon].magSize;
   weaponSlots={primary:PVP.myPrimary,secondary:PVP.myWeapon};nadeCount=1;armorStacks=0;applyWeaponVisual();updateAmmoHUD();updateNadeHUD();updateArmorHUD();updateCrosshairBloom();
   if(dom.reloadWrap)dom.reloadWrap.style.display='none';
@@ -5573,7 +5617,7 @@ function pvpRespawnBot(e){
   clearEnemyRagdoll(e);
   e.mesh.position.set(p.x,p.y+e.baseY,p.z);actorFrame=actorFrame.filter(function(a){return a.owner!==e;});e.alive=true;e.hp=100;e.dyingT=0;e.respawnTimer=0;e.protection=1.5;e.hurt=0;
   e.mesh.scale.setScalar(1);e.mesh.visible=true;e.character.reset();e.charLastPos.copy(e.mesh.position);e.mesh.rotation.set(0,e.team==='red'?Math.PI:0,0);
-  var kit=PVP.botLoadouts.teams[e.team][e.pvpSlot];equipHeadgear(e,e.character,kit.helmet,kit.goggles,e.pvpSkin);
+  var kit=PVP.botLoadouts.teams[e.team][e.pvpSlot];equipHeadgear(e,e.character,kit.helmet,kit.goggles,e.pvpSkin,kit.chest);
   e.shotFlash=0;
   if(e.groundShadow)e.groundShadow.visible=true;e.brain=pvpTactics.reset(pvpActor(e),e.pvpSlot);e.aiState='advance';updateEnemyShadow(e,CFG.fishSize);
 }
@@ -5583,16 +5627,36 @@ function pvpSpawnBot(team,slot){
   var e={kind:'pvpbot',isBot:true,team:team,alive:false,pvpId:team+'-'+slot,pvpSlot:slot,pvpName:pool[slot%pool.length],pvpSkin:skin.id,
     pvpPrimary:kit.primary,pvpSidearm:kit.secondary,pvpWeapon:kit.primary,mesh:new THREE.Group(),recon:{readyAt:0,activeUntil:0,contacts:[]},
     hp:100,maxHp:100,kills:0,deaths:0,baseY:CFG.fishBaseY,phase:slot*.7,hurt:0,ranged:true,state:'pvp',respawnTimer:0,dyingT:0};
-  e.spawnPrimary=e.pvpPrimary;e.spawnSidearm=e.pvpSidearm;e.favoriteWeapon=kit.primary==='sniper'||kit.preferred?kit.primary:e.pvpSidearm;
+  e.spawnPrimary=e.pvpPrimary;e.spawnSidearm=e.pvpSidearm;e.favoriteWeapon=kit.primary==='lmg'||kit.primary==='sniper'||kit.preferred?kit.primary:e.pvpSidearm;
   if(typeof rosterName==='string')e.pvpName=rosterName.slice(0,24);
   e.mesh.castShadow=true;attachCharacter(e,e.pvpPrimary);FishPvpArt.equip(e);e.groundShadow=FishArt.shadow(CFG.fishSize);scene.add(e.groundShadow);scene.add(e.mesh);
   if(team===PVP.myTeam){e.teamTag=makeTeamTag(e.pvpName,team);if(e.teamTag)e.mesh.add(e.teamTag);}
   enemies.push(e);pvpRespawnBot(e);return e;
 }
 function pvpClearBots(){for(var i=enemies.length-1;i>=0;i--){if(enemies[i].isBot){removeEnemyVisual(enemies[i]);enemies.splice(i,1);}}pvpActors=[];}
-function pvpCleanup(){if(ragdollSystem)ragdollSystem.clearWeapons();resetDeathView();clearGrenadeAction();cancelWeaponSwitch();resetKillMedal();pvpClearBots();pvpTactics=null;if(pvpBaseArt)FishArt.disposeTree(pvpBaseArt);pvpBaseArt=null;document.body.classList.remove('pvp-mode','pvp-dead');var r=document.getElementById('pvp-respawn');if(r)r.classList.add('hidden');}
+function clearPvpMessages(){
+  clearTimeout(noticeTimer);clearTimeout(dialogTimer);
+  if(dom.noticePop)dom.noticePop.classList.remove('show');
+  var dialogue=document.getElementById('dialog-box');
+  if(dialogue)dialogue.classList.remove('show');
+}
+function pvpCleanup(){
+  if(conquest)clearPvpMessages();
+  if(window.FishArcadeFX)FishArcadeFX.clear();
+  if(ragdollSystem)ragdollSystem.clearWeapons();resetDeathView();clearGrenadeAction();cancelWeaponSwitch();resetKillMedal();pvpClearBots();pvpTactics=null;
+  if(flagView)flagView.dispose();
+  flagView=null;conquest=null;
+  tagCandidates.length=0;
+  if(pvpBaseArt)FishArt.disposeTree(pvpBaseArt);pvpBaseArt=null;document.body.classList.remove('pvp-mode','pvp-dead');var r=document.getElementById('pvp-respawn');if(r)r.classList.add('hidden');}
 function pvpAliveBots(team){return enemies.filter(function(e){return e.isBot&&e.alive&&(!team||e.team===team);}).length;}
-function pvpSpendTicket(team){if(PVP.roundState!=='live')return;PVP.tickets[team]=Math.max(0,PVP.tickets[team]-1);if(PVP.tickets[team]===0)pvpEndRound(team!==PVP.myTeam);updatePvpScore();}
+function pvpSpendTicket(team){
+  if(PVP.roundState!=='live'||PVP.rules==='conquest')return;
+  PVP.tickets[team]=Math.max(0,PVP.tickets[team]-1);
+  if(PVP.tickets[team]===0)pvpEndRound(team!==PVP.myTeam);
+  updatePvpScore();
+}
+function teamWins(team){return team===PVP.myTeam?PVP.myRounds:PVP.botRounds;}
+function seriesOver(){return PVP.myRounds>=PVP.winRounds||PVP.botRounds>=PVP.winRounds||PVP.roundNum>=PVP.maxRounds;}
 function pvpDamageBot(e,dmg,killer,source){
   if(!PVP.active||PVP.roundState!=='live'||!e||!e.alive||e.protection>0)return false;
   dmg=helmetDamage(e,dmg,source);
@@ -5611,37 +5675,64 @@ function pvpKillBotEntity(e,killer){
 }
 function updatePvpScore(){
   var el=document.getElementById('pvp-score');if(!el||!el.querySelector)return;
-  var seconds=Math.floor(PVP.roundTime);
+  var seconds=Math.floor(PVP.roundTime+1e-8);
   var phase=PVP.roundState==='prepare'?'部署 '+Math.ceil(PVP.prepareT)+'s':PVP.roundState==='over'?'回合结束':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
   function set(cls,v){var n=el.querySelector(cls);if(n)n.textContent=v;}
-  set('.ps-round','ROUND '+String(PVP.roundNum).padStart(2,'0')+' / '+PVP.maxRounds);set('.ps-mine',PVP.tickets.red);set('.ps-bots',PVP.tickets.blue);
-  set('.ps-goal',(PVP.myTeam==='red'?PVP.myRounds:PVP.botRounds)+' : '+(PVP.myTeam==='blue'?PVP.myRounds:PVP.botRounds));set('.ps-live',phase);
+  var points=conquest?conquest.score:PVP.tickets,limit=conquest?conquest.target:PVP.ticketLimit;
+  set('.ps-round',conquest?'夺旗 · 第 '+PVP.roundNum+' 局':'ROUND '+String(PVP.roundNum).padStart(2,'0')+' / '+PVP.maxRounds);
+  set('.ps-mine',points.red);set('.ps-bots',points.blue);
+  set('.ps-goal',teamWins('red')+' : '+teamWins('blue'));set('.ps-live',phase);
   ['red','blue'].forEach(function(team){set('.ps-'+team+'-alive',(team==='red'?'红队':'蓝队')+' · '+(team===PVP.myTeam?'我方':'敌方')+'  '+(pvpAliveBots(team)+(team===PVP.myTeam&&player.hp>0?1:0))+'/'+PVP.teamSize+' 存活');});
-  var rb=el.querySelector('.ps-red-fill'),bb=el.querySelector('.ps-blue-fill');if(rb)rb.style.width=PVP.tickets.red/PVP.ticketLimit*100+'%';if(bb)bb.style.width=PVP.tickets.blue/PVP.ticketLimit*100+'%';
-  var resp=document.getElementById('pvp-respawn');if(resp){if(PVP.active&&player.hp<=0&&PVP.roundState==='live'){resp.classList.remove('hidden');resp.querySelector('b').textContent=PVP.spawnBlocked?'等待空位':Math.ceil(PVP.respawnT);resp.querySelectorAll('span')[1].textContent=PVP.spawnBlocked?'':'秒';resp.querySelector('small').textContent=PVP.spawnBlocked?'部署区被占用，空出位置后自动复活':'4 秒后返回'+(PVP.myTeam==='red'?'红':'蓝')+'队基地 · 剩余 '+PVP.tickets[PVP.myTeam]+' 额度';}else resp.classList.add('hidden');}
-  var status=document.getElementById('pvp-status');if(status)status.textContent=PVP.protection>0&&player.hp>0?'出生保护 '+PVP.protection.toFixed(1)+'s · 开火即解除':'阵亡扣 1 额度 · 归零换回合 · Tab 计分板';
+  ['red','blue'].forEach(function(team){
+    var meter=el.querySelector('.ps-'+team+'-fill');
+    if(meter)meter.style.width=(limit?Math.min(1,points[team]/limit)*100:0)+'%';
+  });
+  var resp=document.getElementById('pvp-respawn');if(resp){if(PVP.active&&player.hp<=0&&PVP.roundState==='live'){resp.classList.remove('hidden');resp.querySelector('b').textContent=PVP.spawnBlocked?'等待空位':Math.ceil(PVP.respawnT);resp.querySelectorAll('span')[1].textContent=PVP.spawnBlocked?'':'秒';resp.querySelector('small').textContent=PVP.spawnBlocked?'部署区被占用，空出位置后自动复活':conquest?'选择部署位置':'4 秒后返回'+(PVP.myTeam==='red'?'红':'蓝')+'队基地 · 剩余 '+PVP.tickets[PVP.myTeam]+' 额度';}else resp.classList.add('hidden');}
+  var status=document.getElementById('pvp-status');if(status)status.textContent=PVP.protection>0&&player.hp>0?'出生保护 '+PVP.protection.toFixed(1)+'s · 开火即解除':conquest?'':'阵亡扣 1 额度 · 归零换回合 · Tab 计分板';
   updateDeathViewUI();
+  if(flagView)flagView.hud(PVP,pvpPlayerActor());
 }
 function pvpStartRound(){
   clearWeaponPickup();
   if(ragdollSystem)ragdollSystem.clearWeapons();
   if(!PVP.active)return;PVP.roundState='prepare';PVP.prepareT=PVP_PREPARE;PVP.roundTime=0;PVP.tickets={red:PVP.ticketLimit,blue:PVP.ticketLimit};
+  if(PVP.rules==='conquest'){
+    if(conquest)conquest.resetRound();
+    else{
+      conquest=new FishConquest.Match(pvpTactics.nav,FishConquest.targetFor(PVP.ticketMultiplier));
+      pvpTactics.objectives=conquest;
+      flagView=FishFlagView.create(scene,conquest,PVP.myTeam);
+    }
+  }
   if(ragdollSystem)ragdollSystem.clearLoose();
-  if(!PVP.botLoadouts)PVP.botLoadouts=FishEquipment.roster(PVP.teamSize,PVP.myTeam,{skin:PVP.mySkin,primary:PVP.myPrimary,secondary:PVP.myWeapon,helmet:PVP.myHelmet,goggles:PVP.myGoggles});PVP.helmetPlan=PVP.botLoadouts.helmets;
+  if(!PVP.botLoadouts)PVP.botLoadouts=FishEquipment.roster(PVP.teamSize,PVP.myTeam,{skin:PVP.mySkin,primary:PVP.myPrimary,secondary:PVP.myWeapon,helmet:PVP.myHelmet,goggles:PVP.myGoggles,chest:PVP.myChest});PVP.helmetPlan=PVP.botLoadouts.helmets;
   pvpTactics.contacts={red:{},blue:{}};pvpTactics.noises=[];pvpActors=[];
   grenades.forEach(function(g){FishArt.disposeTree(g.mesh);});grenades=[];
   enemies.forEach(function(e){if(e.isBot)e.alive=false;});pvpRespawnPlayer();
   if(!enemies.some(function(e){return e.isBot;})){['red','blue'].forEach(function(team){for(var slot=team===PVP.myTeam?1:0;slot<PVP.teamSize;slot++)pvpSpawnBot(team,slot);});}else enemies.forEach(function(e){if(e.isBot)pvpRespawnBot(e);});
-  updatePvpScore();refreshScoreboard();showDialog('第 '+PVP.roundNum+' 回合 · 双方部署','每队 '+PVP.teamSize+' 人 / '+PVP.ticketLimit+' 共享额度 · 阵亡后 4 秒复活，任一队额度归零结束回合',2500);
+  updatePvpScore();refreshScoreboard();
+  if(conquest)showDialog('夺旗战 · 第 '+PVP.roundNum+' 局','每面旗每秒 1 分 · 本局目标 '+conquest.target+' 分 · 七局四胜',2500);
+  else showDialog('第 '+PVP.roundNum+' 回合 · 双方部署','每队 '+PVP.teamSize+' 人 / '+PVP.ticketLimit+' 共享额度 · 阵亡后 4 秒复活，任一队额度归零结束回合',2500);
 }
-function pvpBeginLive(){PVP.roundState='live';showNotice('开始！消耗'+(PVP.myTeam==='red'?'蓝':'红')+'队复活额度');}
+function pvpBeginLive(){
+  PVP.roundState='live';
+  if(conquest)clearPvpMessages();
+  showNotice(conquest?'争夺 A、B、C · 按住 M 查看旗点':'开始！消耗'+(PVP.myTeam==='red'?'蓝':'红')+'队复活额度');
+}
 function pvpEndRound(win){
   if(!PVP.active||PVP.roundState==='over')return;PVP.roundState='over';PVP.overT=3;fireHeld=false;touchFiring=false;ammo.reloading=false;
   clearGrenadeAction();player.motion.set(0,0,0);
   enemies.forEach(function(e){clearBotGrenade(e,false);if(e.recon){e.recon.activeUntil=0;e.recon.contacts=[];}if(e.brain)e.brain.scoped=false;});
   cancelWeaponSwitch();applyWeaponVisual();
   if(win)PVP.myRounds++;else PVP.botRounds++;updatePvpScore();
-  showDialog((win?PVP.myTeam==='red':PVP.myTeam!=='red')?'红队赢下本回合':'蓝队赢下本回合','回合比分 '+PVP.myRounds+' : '+PVP.botRounds+' · 3 秒后重新部署',3000);
+  if(conquest){
+    clearPvpMessages();
+    var victor=win?PVP.myTeam:FishConquest.other(PVP.myTeam);
+    showDialog((victor==='red'?'红队':'蓝队')+(conquest.overtime?'加时':'')+'赢下第 '+PVP.roundNum+' 局',
+      '本局积分 '+conquest.score.red+' : '+conquest.score.blue+'  ·  红蓝局分 '+teamWins('red')+' : '+teamWins('blue')+'  ·  '+(seriesOver()?'比赛结束':'3 秒后重新部署'),3000);
+    refreshScoreboard();
+  }
+  else showDialog((win?PVP.myTeam==='red':PVP.myTeam!=='red')?'红队赢下本回合':'蓝队赢下本回合','回合比分 '+PVP.myRounds+' : '+PVP.botRounds+' · 3 秒后重新部署',3000);
 }
 function pvpBotShoot(actor,aim,wdef,error){
   var e=actor.source;if(!e.alive||PVP.roundState!=='live')return false;
@@ -5656,7 +5747,7 @@ function pvpBotShoot(actor,aim,wdef,error){
   pvpActors.forEach(function(a){if(a.id===actor.id||!a.alive)return;var h=a.id==='player'?playerRay(muzzle,dir,nearest):characterRay(a.source,muzzle,dir,nearest);if(h&&h.distance<nearest){nearest=h.distance;victim=a;hit=h;}});
   if(combatFx&&save.settings.particles)combatFx.tracer(muzzle,muzzle.clone().addScaledVector(dir,nearest),e.team==='red'?0xffb7a5:0x9ddaff,.012);
   e.shotFlash=.08;var damage=wdef.damage*(wdef.sniper?1:1-.5*clamp((nearest-20)/40,0,1))*(hit?hit.multiplier:1);
-  if(e.mesh.position.distanceTo(player.pos)<38&&PVP.clock-PVP.lastGunSound>.1){PVP.lastGunSound=PVP.clock;playSfx(e.brain.weapon==='rifle'||e.brain.weapon==='sniper'?'rifleShot':'pistolShot',.14);}
+  if(e.mesh.position.distanceTo(player.pos)<38&&PVP.clock-PVP.lastGunSound>.1){PVP.lastGunSound=PVP.clock;playSfx(e.brain.weapon==='lmg'||e.brain.weapon==='rifle'||e.brain.weapon==='sniper'?'rifleShot':'pistolShot',.14);}
   if(victim&&victim.team!==e.team){recordPartHit(hit,damage,victim.id);var source={name:e.pvpName,atk:hit.part,bot:e,damageType:'bullet',hit:hit,direction:dir};if(victim.id==='player')damagePlayer(damage,source);else pvpDamageBot(victim.source,damage,e,source);}
   return true;
 }
@@ -5727,12 +5818,24 @@ function updatePvpBots(dt){
   if(!PVP.active)return;PVP.clock+=dt;PVP.hudT-=dt;
   if(PVP.roundState==='prepare'){PVP.prepareT=Math.max(0,PVP.prepareT-dt);if(PVP.prepareT===0)pvpBeginLive();}
   else if(PVP.roundState==='over'){
-    PVP.overT-=dt;if(PVP.overT<=0){if(PVP.myRounds>=PVP.winRounds||PVP.botRounds>=PVP.winRounds||PVP.roundNum>=PVP.maxRounds)pvpEnd(PVP.myRounds>PVP.botRounds);else{PVP.roundNum++;pvpStartRound();}}
+    PVP.overT-=dt;
+    if(PVP.overT<=0){
+      if(seriesOver()){pvpEnd(PVP.myRounds>PVP.botRounds);return;}
+      PVP.roundNum++;pvpStartRound();
+    }
   }else if(PVP.roundState==='live'){
     PVP.roundTime+=dt;
     if(player.hp<=0){PVP.respawnT=Math.max(0,PVP.respawnT-dt);if(PVP.respawnT===0)pvpRespawnPlayer();}else PVP.protection=Math.max(0,PVP.protection-dt);
     enemies.forEach(function(e){if(!e.isBot)return;if(!e.alive){e.respawnTimer=Math.max(0,e.respawnTimer-dt);if(e.respawnTimer===0)pvpRespawnBot(e);}else e.protection=Math.max(0,e.protection-dt);});
     pvpBuildActors();pvpTactics.step(pvpActors,dt,PVP.clock);
+    if(conquest&&PVP.roundState==='live'){
+      var winner=conquest.step(pvpActors,dt);
+      conquest.events.splice(0).forEach(function(event){
+        showNotice((event.team===PVP.myTeam?'我方':'敌方')+(event.type==='taken'?'占领 ':'解除控制 ')+event.id);
+        flagView.pulse(event);
+      });
+      if(winner)pvpEndRound(winner===PVP.myTeam);
+    }
     enemies.forEach(function(e){if(e.isBot&&e.alive)updateBotGrenade(e,dt);});
     // 玩家的直接目击也进入队伍雷达；没有观测到的敌人不会持续更新坐标。
     var pa=pvpActors[pvpActors.length-1];if(pa.alive)pvpActors.forEach(function(a){var seen=pvpTactics.visible(pa,a);if(seen)pvpTactics.report(pa,a,seen);});
@@ -5741,7 +5844,7 @@ function updatePvpBots(dt){
   if(PVP.roundState==='over'&&pvpTactics)pvpBuildActors().forEach(function(a){if(a.alive&&a.brain&&a.brain.jump)pvpTactics.updateJump(a,Math.min(.1,dt));});
   enemies.forEach(function(e){if(!e.isBot||!e.alive)return;
     e.aiState=e.brain.state;e.hurt=Math.max(0,e.hurt-dt);updateEnemyShadow(e,CFG.fishSize);e.teamRing.position.y=(e.groundShadow?e.groundShadow.position.y-.035:e.mesh.position.y-e.baseY)+.055-e.mesh.position.y;
-    e.teamRing.visible=true;if(e.teamTag)e.teamTag.visible=player.pos.distanceTo(e.mesh.position)<32;
+    e.teamRing.visible=true;
     e.shotFlash=Math.max(0,(e.shotFlash||0)-dt);
   });
   if(PVP.hudT<=0){PVP.hudT=.1;updatePvpScore();var sb=document.getElementById('scoreboard');if(sb&&!sb.classList.contains('hidden'))refreshScoreboard();}
@@ -5782,19 +5885,27 @@ function refreshScoreboard() {
   var rs = document.getElementById('sb-red-score');
   var bs = document.getElementById('sb-blue-score');
   if (rd) rd.textContent = String(PVP.roundNum);
-  if (rs) rs.textContent = String(PVP.myTeam==='red'?PVP.myRounds:PVP.botRounds);
-  if (bs) bs.textContent = String(PVP.myTeam==='blue'?PVP.myRounds:PVP.botRounds);
+  if(conquest){
+    var title=sb.querySelector('.flag-title');
+    if(title)title.textContent='夺旗战 · 第 '+PVP.roundNum+' / '+PVP.maxRounds+' 局   ·   '+(conquest.overtime?'加时':'目标 '+conquest.target+' 分')+'   ·   先赢 4 局';
+  }
+  function teamResult(team){
+    return conquest?teamWins(team)+' 胜　'+conquest.score[team]+' 分':String(teamWins(team));
+  }
+  if(rs)rs.textContent=teamResult('red');
+  if(bs)bs.textContent=teamResult('blue');
+  function flags(id){return conquest?' · ⚑ '+(conquest.records[id]||0):'';}
   function rowsFor(team, hostId, includePlayer) {
     var host = document.getElementById(hostId);
     if (!host) return;
     var html = '';
     if (includePlayer) {
-      html += '<div class="sb-row' + (player.hp>0?'':' dead') + '"><span>你' + (player.hp>0?'':PVP.spawnBlocked?' · 等待空位':' · 复活 '+Math.ceil(PVP.respawnT)+'s') + '</span><span>' + (PVP.myKills || 0) + ' / ' + (PVP.myDeaths || 0) + '</span></div>';
+      html += '<div class="sb-row' + (player.hp>0?'':' dead') + '"><span>你' + flags('player') + (player.hp>0?'':PVP.spawnBlocked?' · 等待空位':' · 复活 '+Math.ceil(PVP.respawnT)+'s') + '</span><span>' + (PVP.myKills || 0) + ' / ' + (PVP.myDeaths || 0) + '</span></div>';
     }
     for (var i = 0; i < enemies.length; i++) {
       var e = enemies[i];
       if (!e || !e.isBot || e.team !== team) continue;
-      html += '<div class="sb-row' + (e.alive ? '' : ' dead') + '"><span>' + escapeUiText(e.pvpName || 'AI') + (e.alive?'':e.spawnBlocked?' · 等待空位':' · 复活 '+Math.ceil(e.respawnTimer)+'s') +
+      html += '<div class="sb-row' + (e.alive ? '' : ' dead') + '"><span>' + escapeUiText(e.pvpName || 'AI') + flags(e.pvpId) + (e.alive?'':e.spawnBlocked?' · 等待空位':' · 复活 '+Math.ceil(e.respawnTimer)+'s') +
         '</span><span>' + (e.kills || 0) + ' / ' + (e.deaths || 0) + '</span></div>';
     }
     host.innerHTML = html;
@@ -5814,9 +5925,10 @@ function setScoreboardVisible(v) {
 }
 
 
-/** 玩家命中后的击杀分流；与 AI 死亡统一扣除额度。 */
+/** 阵亡和击杀统计走同一个入口。 */
 function pvpOnBotKilled(e){if(PVP.active&&PVP.roundState==='live')pvpKillBotEntity(e,true);}
 function pvpPlayerDied(killer){
+  if(conquest)conquest.preference='auto';
   setFieldMap(false);
   if(!PVP.active||PVP.roundState!=='live'||PVP.respawnT>0)return;
   clearWeaponPickup();
@@ -5833,6 +5945,7 @@ function pvpPlayerDied(killer){
 
 /** 结束整场比赛 */
 function pvpEnd(win) {
+  var summary=conquest&&conquest.snapshot();
   if (PVP.over) return;
   PVP.over = true;
   PVP.resultWin = !!win;
@@ -5847,13 +5960,25 @@ function pvpEnd(win) {
   if (dom.finalScoreV) dom.finalScoreV.textContent = PVP.myRounds + ' : ' + PVP.botRounds;
   var titleEl = document.querySelector('#gameover-overlay h1');
   if (titleEl) titleEl.textContent = win ? '歼灭战胜利！' : '歼灭战失败';
-  // 结算字段换成歼灭战口径
+  var modeEl=document.querySelector('#gameover-overlay .sub-title');
+  if(modeEl)modeEl.textContent=(PVP.myTeam==='red'?'红方':'蓝方')+'  /  '+PVP.teamSize+' v '+PVP.teamSize+'  ·  '+(summary?'CONQUEST':'ELIMINATION');
+  // 局分和击杀跨局累计，夺旗战另列每局积分。
   var sl = document.querySelector('#gameover-overlay .stat-line');
   var sd = document.querySelector('#gameover-overlay .stat-detail');
-  if (sl) sl.innerHTML = '回合比分 <b>' + PVP.myRounds + ' : ' + PVP.botRounds + '</b><br>本场击杀 <b>' +
+  if (!summary&&sl) sl.innerHTML = '回合比分 <b>' + PVP.myRounds + ' : ' + PVP.botRounds + '</b><br>本场击杀 <b>' +
     (PVP.myKills || 0) + '</b> 个 AI · 阵亡 <b>' + (PVP.myDeaths || 0) + '</b> 次';
-  if (sd) sd.innerHTML = '共进行 <b>' + PVP.roundNum + '</b> 回合（先拿 ' + PVP.winRounds +
+  if (!summary&&sd) sd.innerHTML = '共进行 <b>' + PVP.roundNum + '</b> 回合（先拿 ' + PVP.winRounds +
     ' 回合获胜 · 最多 ' + PVP.maxRounds + ' 回合）<br>每回合耗尽对手共享复活额度即得 1 分';
+  if(summary){
+    var us=PVP.myTeam,them=FishConquest.other(us),elapsed=Math.round(summary.elapsed);
+    if(titleEl)titleEl.textContent=win?'夺旗战胜利！':'夺旗战失败';
+    if(sl)sl.innerHTML='我方 <b>'+PVP.myRounds+' : '+PVP.botRounds+'</b> 敌方<br>参与占领 <b>'+(summary.records.player||0)+'</b>  ·  击杀 <b>'+PVP.myKills+'</b>  ·  阵亡 <b>'+PVP.myDeaths+'</b>';
+    if(sd)sd.innerHTML='共 '+summary.rounds.length+' 局 · 全队占领 '+summary.caps[us]+' 次 · 对战用时 '+Math.floor(elapsed/60)+' 分 '+elapsed%60+' 秒'+
+      '<div class="final-rounds" aria-label="各局积分，我方在前">'+summary.rounds.map(function(r,i){
+        var won=r.winner===us;
+        return '<span class="'+(won?'won':'lost')+'"><small>'+(i+1)+' 局'+(r.overtime?' 加时':'')+'</small><strong>'+(won?'胜':'负')+'</strong>'+r[us]+' : '+r[them]+'</span>';
+      }).join('')+'</div>';
+  }
   var recEl = document.querySelector('#final-record');
   if (recEl) { recEl.classList.add('hidden'); recEl.style.display = 'none'; }
   var pscEl = document.getElementById('pvp-score');
@@ -5873,10 +5998,14 @@ function startPvp(opts){
   var kit=FishEquipment.forTeam(INVENTORY.loadout,PVP.myTeam);
   PVP.myWeapon=(opts.weapon||kit.secondary)==='fishpistol'?'fishpistol':'pistol';
   var headgear=FishEquipment.normalizeKit({helmet:opts.helmet===undefined?(opts.goggles?null:kit.helmet):opts.helmet,goggles:opts.goggles===undefined?(opts.helmet?null:kit.goggles):opts.goggles});PVP.myHelmet=headgear.helmet;PVP.myGoggles=headgear.goggles;
-  PVP.myPrimary=(opts.primary||kit.primary)==='sniper'?'sniper':'rifle';PVP.botLoadouts=null;closeScope();reconReadyAt=0;reconActiveUntil=0;
+  PVP.myPrimary=FishEquipment.normalizeKit({primary:opts.primary||kit.primary}).primary;
+  PVP.myChest=opts.chest===undefined?kit.chest:FishEquipment.normalizeKit(opts).chest;
+  PVP.botLoadouts=null;closeScope();reconReadyAt=0;reconActiveUntil=0;
   PVP.teamSize=PVP_TEAM_OPTIONS.indexOf(+opts.teamSize)>=0?+opts.teamSize:8;
   PVP.ticketMultiplier=[2,3,5].indexOf(+opts.ticketMultiplier)>=0?+opts.ticketMultiplier:3;
-  PVP.ticketLimit=PVP.teamSize*PVP.ticketMultiplier;PVP.difficulty=FishTactics.levels[opts.difficulty]?opts.difficulty:'normal';
+  PVP.rules=opts.rules==='conquest'?'conquest':'elimination';
+  PVP.ticketLimit=PVP.rules==='conquest'?0:PVP.teamSize*PVP.ticketMultiplier;
+  PVP.difficulty=FishTactics.levels[opts.difficulty]?opts.difficulty:'normal';
   PVP.grenadePlanAt=0;weaponLootClock=0;
   var radarKey=document.getElementById('pvp-radar-key');if(radarKey)radarKey.textContent='● '+(PVP.myTeam==='blue'?'蓝':'红')+'方队友　◇ 目击　按住 M 全图';
   PVP.myKills=0;PVP.myDeaths=0;PVP.myRounds=0;PVP.botRounds=0;PVP.roundNum=1;PVP.over=false;PVP.active=true;PVP.clock=0;PVP.lastGunSound=-1;PVP.hudT=0;PVP.roundState='idle';gameMode='pvp';
@@ -5914,8 +6043,8 @@ function captureGameoverStats() {
   var sl = document.querySelector('#gameover-overlay .stat-line');
   var sd = document.querySelector('#gameover-overlay .stat-detail');
   gameoverStatHTML = {
-    line: sl ? sl.innerHTML : null,
-    detail: sd ? sd.innerHTML : null,
+    line: sl ? Array.from(sl.childNodes) : null,
+    detail: sd ? Array.from(sd.childNodes) : null,
   };
 }
 
@@ -5936,6 +6065,7 @@ function makeRoom(opts) {
   opts = opts || {};
   return {
     id: 'room-' + (ROOM_SEQ++),
+    rules: opts.rules==='conquest'?'conquest':'elimination',
     name: String(opts.name || '我的房间').trim().slice(0,16) || '我的房间',
     mode: opts.mode === 'online' ? 'online' : 'bot',
     teamSize: PVP_TEAM_OPTIONS.indexOf(+opts.teamSize)>=0?+opts.teamSize:8,
@@ -5966,7 +6096,7 @@ function roomIsFull(room) { return roomHumanCount(room) >= roomCapacity(room); }
 
 /** 渲染房间列表 */
 /** 房间列表筛选状态 */
-var roomFilter = { mode: 'all', size: 'all', keyword: '' };
+var roomFilter = { rules: 'all', mode: 'all', size: 'all', keyword: '' };
 var roomFiltersBound = false;
 
 /** 渲染房间列表（含筛选与搜索） */
@@ -5975,13 +6105,14 @@ function renderRoomList() {
   if (!host) return;
   var list = LOBBY.rooms.filter(function (room) {
     if (roomFilter.mode !== 'all' && room.mode !== roomFilter.mode) return false;
+    if (roomFilter.rules !== 'all' && room.rules !== roomFilter.rules) return false;
     if (roomFilter.size !== 'all') {
       var t = room.teamSize;
       if (roomFilter.size === 'small' && t !== 6) return false;
       if (roomFilter.size === 'mid' && t !== 8) return false;
       if (roomFilter.size === 'big' && t < 12) return false;
     }
-    if (roomFilter.keyword && room.name.toLocaleLowerCase().indexOf(roomFilter.keyword.toLocaleLowerCase()) < 0) return false;
+    if (roomFilter.keyword && (room.name+(room.rules==='conquest'?'夺旗战':'歼灭战')).toLocaleLowerCase().indexOf(roomFilter.keyword.toLocaleLowerCase()) < 0) return false;
     return true;
   });
   var count=document.getElementById('room-result-count');if(count)count.textContent=list.length+' 个房间';
@@ -5994,13 +6125,14 @@ function renderRoomList() {
   list.forEach(function (room) {
     var row = document.createElement('div');
     row.className = 'rl-row';
+    row.dataset.ruleset=room.rules;
     var modeTag = room.mode === 'online'
       ? '<span class="rl-mode-tag online">编队演示</span>'
       : '<span class="rl-mode-tag bot">AI 对战</span>';
     var full = roomIsFull(room);
     row.innerHTML =
       '<span class="c-name" title="' + escapeUiText(room.name) + '">' + escapeUiText(room.name) + '</span>' +
-      '<span class="c-map">沙海双城</span>' +
+      '<span class="c-map"><b class="map-rule">'+(room.rules==='conquest'?'夺旗战':'歼灭战')+'</b> 双城</span>' +
       '<span class="c-mode">' + modeTag + '</span>' +
       '<span class="c-size">' + room.teamSize + ' v ' + room.teamSize + '</span>' +
       '<span class="c-ping">本地</span>' +
@@ -6042,7 +6174,7 @@ function bindRoomFilters() {
 }
 
 function resetRoomFilters(){
-  roomFilter={mode:'all',size:'all',keyword:''};
+  roomFilter={rules:'all',mode:'all',size:'all',keyword:''};
   var search=document.getElementById('room-search');if(search)search.value='';
   document.querySelectorAll('.rf-chip').forEach(function(chip){var selected=chip.getAttribute('data-value')==='all';chip.classList.toggle('active',selected);chip.setAttribute('aria-pressed',String(selected));});
   renderRoomList();if(search)search.focus();
@@ -6053,8 +6185,8 @@ function showRoomList() {
   if (!LOBBY.rooms.length) {
     LOBBY.rooms.push(makeRoom({ name: '双城 · 新兵训练', mode: 'bot', teamSize: 6, difficulty: 'easy' }));
     LOBBY.rooms.push(makeRoom({ name: '双城 · 标准对抗', mode: 'bot', teamSize: 8, difficulty: 'normal' }));
-    LOBBY.rooms.push(makeRoom({ name: '双城 · 大规模交锋', mode: 'bot', teamSize: 16, difficulty: 'normal' }));
-    LOBBY.rooms.push(makeRoom({ name: '编队演示 · AI 接管', mode: 'online', teamSize: 12, difficulty: 'normal' }));
+    LOBBY.rooms.push(makeRoom({ name: '双城 · 大规模交锋', mode: 'bot', rules: 'conquest', teamSize: 16, difficulty: 'normal' }));
+    LOBBY.rooms.push(makeRoom({ name: '编队演示 · AI 接管', mode: 'online', rules: 'conquest', teamSize: 12, difficulty: 'normal' }));
   }
   bindRoomFilters();
   renderRoomList();
@@ -6072,7 +6204,20 @@ function joinRoom(id) {
   showOverlay('room');
 }
 
+function syncRoomRules(){
+  var rules=document.getElementById('cr-rules'),tickets=document.getElementById('cr-tickets');
+  if(!rules||!tickets||!tickets.options)return;
+  var flag=rules.value==='conquest';
+  document.getElementById('cr-ticket-label').textContent=flag?'每局目标积分':'每队复活额度';
+  Array.from(tickets.options).forEach(function(option){
+    option.textContent=flag?FishConquest.targetFor(+option.value)+' 分':'人数 × '+option.value;
+  });
+}
 function showCreateRoom() {
+  var rules=document.getElementById('cr-rules');
+  if(rules){rules.value=quickRules;syncRoomRules();}
+  var size=document.getElementById('cr-teamsize');
+  if(size)size.value=String(quickSize());
   var nameEl = document.getElementById('cr-name');
   if (nameEl) nameEl.value = '我的房间';
   var fill = document.getElementById('cr-fillai');
@@ -6101,6 +6246,7 @@ function doCreateRoom() {
   var mode = modeEl ? modeEl.value : 'bot';
   var tickets=document.getElementById('cr-tickets');
   var room = makeRoom({
+    rules:document.getElementById('cr-rules').value,
     name: ((nameEl && nameEl.value) || '我的房间').slice(0, 16),
     mode: mode,
     teamSize: parseInt(sizeEl ? sizeEl.value : 8, 10) || 8,
@@ -6134,13 +6280,16 @@ function renderRoom() {
   }
   var fillText = document.getElementById('room-fill-text');
   if (fillText) fillText.textContent = room.fillAI ? '补满双方队伍' : '关闭 · 仅预览';
-  var ticketText=document.getElementById('room-ticket-text');if(ticketText)ticketText.textContent='每队 '+room.teamSize*room.ticketMultiplier+' 额度 · 先赢 4 回合';
+  var flag=room.rules==='conquest',ruleEl=document.getElementById('room-rule-text');
+  if(ruleEl)ruleEl.textContent=flag?'夺旗战 · 据点积分':'歼灭战 · 回合制';
+  var ticketText=document.getElementById('room-ticket-text');
+  if(ticketText)ticketText.textContent=flag?'每局 '+FishConquest.targetFor(room.ticketMultiplier)+' 分 · 七局四胜':'每队 '+room.teamSize*room.ticketMultiplier+' 额度 · 先赢 4 回合';
   var start=document.getElementById('btn-room-start');if(start){start.disabled=!room.fillAI;start.textContent=room.fillAI?(room.mode==='online'?'以 AI 接管出战':'开始对战'):'仅供编队预览';}
   var sim=document.getElementById('btn-room-simjoin');if(sim){sim.classList.toggle('hidden',room.mode!=='online');sim.disabled=roomIsFull(room);}
   if (note) {
     note.textContent = room.mode === 'online'
       ? (room.fillAI ? '编队为本地演示，未连接其他玩家。开始后，所有模拟队员均由 AI 接管。' : 'AI 补位已关闭：仅可预览编队。当前未开放网络联机，无法启动此配置。')
-      : '你与 AI 队友从红队基地出发，对抗蓝队 AI。阵亡后 4 秒复活，耗尽对手额度赢下回合。';
+      : (INVENTORY.loadout.team==='red'?'你在红方，':'你在蓝方，')+'阵亡后 4 秒复活。'+(flag?'每面旗每秒 1 分，可在安全的己方旗点部署。':'耗尽对手复活额度赢下回合。');
   }
   function fill(hostId, list, countId) {
     var host = document.getElementById(hostId);
@@ -6197,13 +6346,14 @@ function startFromRoom() {
   // 必须走 loadGameWorld：它负责「载入场景」的进度条动画与场景构建，
   // 直接调 enterGameWorld 会跳过整个加载流程。
   var pvpSeed = {
+    rules:room.rules,
     team: INVENTORY.loadout.team, skins: INVENTORY.loadout.skins,
     teamSize: room.teamSize,
     difficulty: room.difficulty,
     ticketMultiplier: room.ticketMultiplier,
     roster: {red:names(slots.red),blue:names(slots.blue)},
   };
-  loadGameWorld(function () { startPvp(pvpSeed); },'pvp');
+  loadGameWorld(function () { startPvp(pvpSeed); },'pvp',pvpSeed.rules);
 }
 
 /** 无尽模式 · 地图选择 */
@@ -6213,6 +6363,16 @@ function showMapSelect() {
   showOverlay('map');
 }
 
+// Preserve live score node references when returning from a PvP result.
+function restoreEndlessResult(){
+  if(!gameoverStatHTML||!gameoverStatHTML.line)return;
+  var panel=document.getElementById('gameover-overlay');
+  panel.querySelector('.stat-line').replaceChildren(...gameoverStatHTML.line);
+  panel.querySelector('.stat-detail').replaceChildren(...gameoverStatHTML.detail);
+  panel.querySelector('.sub-title').textContent='ENDLESS  /  生存记录';
+  panel.querySelector('h1').textContent='你被肥鱼吃掉了！';
+  document.getElementById('final-record').style.display='';
+}
 /** 进入无尽模式（沙漠城） */
 function startEndlessDesert() {
   if (state === 'playing') return;
@@ -6221,22 +6381,28 @@ function startEndlessDesert() {
   var psc = document.getElementById('pvp-score');
   if (psc) psc.classList.remove('show');
   setWeaponBarMode('endless');
-  if (gameoverStatHTML) {
-    var gsl = document.querySelector('#gameover-overlay .stat-line');
-    var gsd = document.querySelector('#gameover-overlay .stat-detail');
-    if (gsl && gameoverStatHTML.line !== null) gsl.innerHTML = gameoverStatHTML.line;
-    if (gsd && gameoverStatHTML.detail !== null) gsd.innerHTML = gameoverStatHTML.detail;
-    var grec = document.getElementById('final-record');
-    if (grec) grec.style.display = '';
-  }
+  restoreEndlessResult();
   loadGameWorld(function () { enterGameWorld(); hideAllOverlays(); });
 }
 
 /** Quick deploy uses the warehouse loadout; advanced rules live in room creation. */
+function quickSize(){
+  var size=document.getElementById('lobby-size');
+  return size&&PVP_TEAM_OPTIONS.indexOf(+size.value)>=0?+size.value:8;
+}
+function refreshQuickRules(){
+  var isFlag=quickRules==='conquest',size=quickSize();
+  document.querySelectorAll('[data-rules]').forEach(function(button){button.setAttribute('aria-pressed',String(button.dataset.rules===quickRules));});
+  document.getElementById('deploy-title').textContent=isFlag?'夺旗战 · 据点积分':'红蓝歼灭战';
+  document.getElementById('deploy-goal').textContent=isFlag?'每面旗每秒 1 分，七局四胜。':'耗尽对手复活额度，先赢 4 回合获胜。';
+  document.getElementById('deploy-specs').textContent=size+'v'+size+' · 标准难度 · '+(isFlag?'每局 '+FishConquest.targetFor(3)+' 分':'每队 '+size*3+' 额度');
+  var summary=document.querySelector('.deploy-summary');
+  if(summary&&summary.animate&&save.settings.uiMotion&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)summary.animate([{opacity:.25,transform:'translateX(-10px)'},{opacity:1,transform:'none'}],{duration:220,easing:'ease-out'});
+}
 function startQuickPvp() {
   if(sceneLoadPending)return;
-  var opts={team:INVENTORY.loadout.team,skins:INVENTORY.loadout.skins,teamSize:8,difficulty:'normal',ticketMultiplier:3};
-  loadGameWorld(function(){startPvp(opts);},'pvp');
+  var opts={team:INVENTORY.loadout.team,skins:INVENTORY.loadout.skins,teamSize:quickSize(),rules:quickRules,difficulty:'normal',ticketMultiplier:3};
+  loadGameWorld(function(){startPvp(opts);},'pvp',opts.rules);
 }
 
 /** 开始一局对战 */
@@ -6287,6 +6453,7 @@ function armGameoverBgm() {
 
 // reason: 缺省=被肥鱼吃掉；'suicide' = 开发者模式 KILL 秘技自杀
 function gameOver(reason) {
+  restoreEndlessResult();
   startLocalCorpse();
   clearRadiation(false);
   clearGrenadeAction();player.motion.set(0,0,0);
@@ -6309,11 +6476,25 @@ function gameOver(reason) {
 }
 
 // toMenu = true：通关/结算后回到主菜单（完整重置世界，不直接进入游戏）
+function deployEndlessKit(kit){
+  currentWeapon=kit.secondary;weaponSlots={primary:kit.primary,secondary:kit.secondary};
+  magTier={pistol:0,rifle:0,fishpistol:0};weaponAmmo={};
+  Object.keys(FishWeapons.weapons).forEach(function(id){
+    var def=WEAPONS[id],slot=FishWeapons.firearm(id).slot;
+    weaponAmmo[id]={mag:def.magSize,reserve:def.reserveStart+def.magSize*FishEquipment.extraMags(kit.chest,kit.skin,slot)};
+  });
+  ammo.mag=ammo.magSize=weaponAmmo[currentWeapon].mag;ammo.reserve=weaponAmmo[currentWeapon].reserve;
+  ammo.reloading=false;ammo.reloadTimer=0;applyWeaponVisual();updateAmmoHUD();
+}
 function restartGame(toMenu) {
+  if(window.FishArcadeFX)FishArcadeFX.clear();
+  clearTideRun();
   resetGameoverMusic();PVP.resultWin=null;
   if(storyRuntime){storyRuntime.dispose();storyRuntime=null;}
   setStoryHud(false);debugCameraOverride=null;storyStageId=null;
-  clearTimeout(dialogTimer);if(dom.dialogBox)dom.dialogBox.classList.remove('show');
+  clearTimeout(dialogTimer);
+  var dialogue=document.getElementById('dialog-box');
+  if(dialogue)dialogue.classList.remove('show');
   if(gameMode==='story')gameMode='endless';
   if(voices)voices.clear();
   disposeRagdolls();cancelPlayerMelee();
@@ -6349,19 +6530,7 @@ function restartGame(toMenu) {
   if(document.body)document.body.classList.remove('combat-tips-read');
   runTookDamage = false;                // 新一局重置「完美无瑕」标志
   var endlessKit=FishEquipment.forTeam(INVENTORY.loadout,'red');
-  currentWeapon = endlessKit.secondary;weaponSlots={primary:endlessKit.primary,secondary:endlessKit.secondary}; // 无尽使用红方配装
-  magTier = { pistol: 0, rifle: 0, fishpistol: 0 };    // 扩容弹夹不继承，回到标准弹夹
-  weaponAmmo = {
-    sniper: {mag:5,reserve:20},
-    pistol: { mag: WEAPONS.pistol.magSize, reserve: WEAPONS.pistol.reserveStart },
-    rifle:  { mag: WEAPONS.rifle.magSize,  reserve: WEAPONS.rifle.reserveStart },
-    fishpistol: { mag: WEAPONS.fishpistol.magSize, reserve: WEAPONS.fishpistol.reserveStart },
-  };
-  ammo.mag = WEAPONS[currentWeapon].magSize;
-  ammo.reserve = WEAPONS[currentWeapon].reserveStart;
-  ammo.magSize = WEAPONS[currentWeapon].magSize;
-  ammo.reloading = false; ammo.reloadTimer = 0;
-  applyWeaponVisual();
+  deployEndlessKit(endlessKit);
   nadeCount = CFG.nadeStartCount;
   for (var gni = 0; gni < grenades.length; gni++) FishArt.disposeTree(grenades[gni].mesh);
   grenades = [];
@@ -6412,7 +6581,7 @@ function restartGame(toMenu) {
   if (!toMenu && activeWorldMode === 'pvp') buildEnvironment('endless');
   applyEnvTheme(0, false);             // 环境复位到晴日沙漠
   if (!toMenu && envBuilt) { spawnRandomCovers(); buildMiniMap(); }
-  if (!toMenu) {ensurePlayerCharacter();equipHeadgear(player,localCharacter,endlessKit.helmet,endlessKit.goggles,endlessKit.skin);}
+  if (!toMenu) {ensurePlayerCharacter();equipHeadgear(player,localCharacter,endlessKit.helmet,endlessKit.goggles,endlessKit.skin,endlessKit.chest);}
   if (!toMenu) ensureFishSpawned();      // 回主菜单时不生成敌人（世界随后即被卸载）
   // 清空上一局遗留的投射物与特效 —— 否则新一局开局会被上一局的子弹打中（看起来像"敌人没消失"）
   for (var k = 0; k < fishBullets.length; k++) scene.remove(fishBullets[k].mesh);
@@ -6681,6 +6850,8 @@ function renderSettingsUI() {
   setRange('set-menu', s.menu);
   setRange('set-sfx', s.sfx);
   setRange('set-sens', s.sens);
+  setRange('set-markers',s.markerOpacity);
+  var motion=document.getElementById('set-motion');if(motion)motion.checked=s.uiMotion;
   var p = document.getElementById('set-particles'); if (p) p.checked = !!s.particles;
   var sh = document.getElementById('set-shadow'); if (sh) sh.checked = !!s.shadow;
   var cb = document.getElementById('set-colorblind'); if (cb) cb.checked = !!s.colorblind;
@@ -6709,6 +6880,7 @@ function bindSettingsInputs() {
   bindRange('set-menu', 'menu');
   bindRange('set-sfx', 'sfx');
   bindRange('set-sens', 'sens');
+  bindRange('set-markers','markerOpacity');
   function bindCheck(id, key) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -6719,6 +6891,7 @@ function bindSettingsInputs() {
     });
   }
   bindCheck('set-particles', 'particles');
+  bindCheck('set-motion','uiMotion');
   bindCheck('set-shadow', 'shadow');
   bindCheck('set-colorblind', 'colorblind');
   var fogInput=document.getElementById('set-volume-fog');if(fogInput)fogInput.addEventListener('change',function(){changeAtmosphere(fogInput.checked);});
@@ -6755,10 +6928,11 @@ function invSkinImage(id){
  if(id==='deepseek')return 'assets/ui-art/equipment/deepseek.png';
  if(id==='claude_fake')return 'assets/ui-art/equipment/claude_fake.png';
  if(id==='claude_true')return 'assets/ui-art/equipment/claude_true.png';
- var previews={claude_fake:'claude_fake.png',claude_true:'claude_true.jpg',gpt:'gpt.jpg',kimi:'kimi.jpg',grok:'grok.jpg',gemini:'gemini.jpg',qwen:'qwen.jpg'};
+ if(id==='gpt')return 'assets/ui-art/equipment/gpt.png';
+ var previews={kimi:'kimi.jpg',grok:'grok.jpg',gemini:'gemini.jpg',qwen:'qwen.jpg'};
  return previews[id]?'assets/ui-art/character-previews/'+previews[id]:'';
 }
-function invWeaponImage(id){return ['rifle','sniper','pistol','fishpistol','knife'].indexOf(id)>=0?'assets/ui-art/weapons/'+id+'.png':['iron-rice-bowl','tactical-goggles'].indexOf(id)>=0?'assets/ui-art/equipment/'+id+'.png':'';}
+function invWeaponImage(id){return ['rifle','lmg','sniper','pistol','fishpistol','knife','grenade'].indexOf(id)>=0?'assets/ui-art/weapons/'+id+'.png':['iron-rice-bowl','tactical-goggles','white-dragon'].indexOf(id)>=0?'assets/ui-art/equipment/'+id+'.png':'';}
 function invItems(){return INVENTORY.tab==='skin'?FishEquipment.characters:FishEquipment.list(INVENTORY.category).map(function(it){return Object.assign({},it,{def:PVP_WEAPON_DEFS[it.id]&&!PVP_WEAPON_DEFS[it.id].melee?PVP_WEAPON_DEFS[it.id]:null});});}
 function invEquipped(it,team){return !it.readOnly&&(it.slot==='skin'?INVENTORY.loadout.skins[it.team]===it.id:FishEquipment.forTeam(INVENTORY.loadout,team||INVENTORY.editTeam)[it.slot]===it.id);}
 function invTeamName(team){return team==='red'?'红方':'蓝方';}
@@ -6769,7 +6943,7 @@ function invApply(team,slot,id){
   renderInventory();refreshLobbyInfo();
   var item=(slot==='skin'?FishEquipment.characters:FishEquipment.items).find(function(it){return it.id===id;});
   var status=document.getElementById('inv-save-status');
-  if(status)status.textContent=invTeamName(team)+'已保存 · '+(item?item.name:'已卸下头部装备');
+  if(status)status.textContent=invTeamName(team)+'已保存 · '+(item?item.name:slot==='chest'?'已卸下胸部装备':'已卸下头部装备');
 }
 function renderInvTeamLoadouts(){
  var host=document.getElementById('inv-team-loadouts');if(!host)return;host.innerHTML='';
@@ -6780,11 +6954,11 @@ function renderInvTeamLoadouts(){
   FishEquipment.slots.forEach(function(slot){
    var id=invSlotItem(team,slot.id),it=(slot.id==='skin'?FishEquipment.characters:FishEquipment.items).find(function(it){return it.id===id;});
    var img=slot.id==='skin'?invSkinImage(id):invWeaponImage(id),button=document.createElement('button');button.id='inv-slot-'+team+'-'+slot.id;button.className='inv-loadout-slot'+(slot.id==='skin'?' inv-character-slot':'');button.disabled=!!slot.readOnly;
-   var name=it?it.name:slot.id==='head'?'未佩戴':'局内拾取';
+   var name=it?it.name:slot.id==='head'||slot.id==='chest'?'未佩戴':'局内拾取';
    button.setAttribute('aria-label',invTeamName(team)+' · '+slot.name+' · '+name+(slot.readOnly?'':' · 点击更换'));
    if(!slot.readOnly){button.setAttribute('aria-haspopup','dialog');button.onclick=function(){openInvSlot(team,slot);};}
-   var hint=slot.readOnly?(slot.id==='grenade'?'对战每次部署 1 枚':'无尽模式局内拾取'):slot.id==='head'?'头盔 / 护目镜二选一':slot.id==='skin'?'点击切换角色':FishWeapons.ammoName(id)||'刀刃接触判定';
-   button.innerHTML='<span class="inv-slot-label">'+(slot.key?'<kbd>'+slot.key+'</kbd>':'')+slot.name+'</span><div class="inv-slot-value">'+(img?'<img src="'+img+'" alt="" loading="lazy">':'<span class="inv-slot-placeholder" aria-hidden="true">'+(slot.id==='head'?'+':slot.id==='grenade'?'◉':'◇')+'</span>')+'<b>'+name+'</b>'+(slot.readOnly?'':'<span class="inv-slot-chevron" aria-hidden="true">›</span>')+'</div><small>'+hint+'</small>';
+   var hint=slot.readOnly?(slot.id==='grenade'?'对战每次部署 1 枚':'无尽模式局内拾取'):slot.id==='chest'?(id?(INVENTORY.loadout.skins[team]==='gpt'?'白龙专属加成':'主武器 +1 匣 · 副武器 +3 匣'):'点击选择弹挂'):slot.id==='head'?'头盔 / 护目镜二选一':slot.id==='skin'?'点击切换角色':FishWeapons.ammoName(id)||'刀刃接触判定';
+   button.innerHTML='<span class="inv-slot-label">'+(slot.key?'<kbd>'+slot.key+'</kbd>':'')+slot.name+'</span><div class="inv-slot-value">'+(img?'<img src="'+img+'" alt="" loading="lazy">':'<span class="inv-slot-placeholder" aria-hidden="true">'+(slot.id==='head'||slot.id==='chest'?'+':slot.id==='grenade'?'◉':'◇')+'</span>')+'<b>'+name+'</b>'+(slot.readOnly?'':'<span class="inv-slot-chevron" aria-hidden="true">›</span>')+'</div><small>'+hint+'</small>';
    column.appendChild(button);
   });host.appendChild(column);
  });
@@ -6794,14 +6968,16 @@ function openInvSlot(team,slot){
  var dialog=document.getElementById('inv-slot-dialog'),choices=document.getElementById('inv-slot-choices'),current=invSlotItem(team,slot.id),origin='inv-slot-'+team+'-'+slot.id;
  dialog.dataset.team=team;document.getElementById('inv-slot-team').textContent='作为'+invTeamName(team)+'时的配置';document.getElementById('inv-slot-title').textContent='选择'+slot.name;
  document.getElementById('inv-slot-note').textContent=slot.id==='head'?'头盔与护目镜共用一个位置，选择后自动替换。':slot.id==='skin'?'仅显示该阵营已开放的角色。':'仅显示当前仓库中适用于此位置的装备。';
- choices.innerHTML='';var available=FishEquipment.choices(slot.id,team).slice();if(slot.id==='head')available.unshift({id:null,name:'不佩戴',desc:'清空此阵营的头部装备位。'});
+ var fitting=FishEquipment.forTeam(INVENTORY.loadout,team);
+ if(slot.id==='chest')document.getElementById('inv-slot-note').textContent='独立胸部装备 · 可与头盔或护目镜同时佩戴';
+ choices.innerHTML='';var available=FishEquipment.choices(slot.id,team).slice();if(slot.id==='chest')available.unshift({id:null,name:'不佩戴',desc:'卸下弹挂，恢复基础备弹与换弹速度。'});if(slot.id==='head')available.unshift({id:null,name:'不佩戴',desc:'清空此阵营的头部装备位。'});
  available.forEach(function(it){
   var button=document.createElement('button'),img=slot.id==='skin'?invSkinImage(it.id):invWeaponImage(it.id),selected=current===it.id,def=PVP_WEAPON_DEFS[it.id];
   button.className='inv-choice'+(selected?' is-equipped':'');button.dataset.item=it.id||'none';button.setAttribute('aria-pressed',String(selected));
-  button.innerHTML=(img?'<img src="'+img+'" alt="">':'<div class="inv-choice-empty" aria-hidden="true">—</div>')+'<h3>'+it.name+'</h3>'+(def&&!def.melee?'<div class="inv-choice-ammo">'+FishWeapons.ammoName(it.id)+' · 弹匣 '+def.magSize+' 发</div>':'')+'<p>'+it.desc+'</p><span class="inv-choice-action">'+(selected?'当前已装配':'选择并装配')+'</span>';
+  button.innerHTML=(img?'<img src="'+img+'" alt="">':'<div class="inv-choice-empty" aria-hidden="true">—</div>')+'<h3>'+it.name+'</h3>'+(def&&!def.melee?'<div class="inv-choice-ammo">'+FishWeapons.ammoName(it.id)+' · 弹匣 '+def.magSize+' 发</div>':'')+'<p>'+(it.id===FishEquipment.chestId?chestSummary(fitting):it.desc)+'</p><span class="inv-choice-action">'+(selected?'当前已装配':'选择并装配')+'</span>';
   if(def&&!def.melee){
     var specs=document.createElement('div');specs.className='inv-choice-specs';
-    [['单发伤害',def.damage],['射速 / 分',Math.round(60/def.shootInterval)],['换弹 / 秒',def.reloadTime]].forEach(function(pair){
+    [['单发伤害',def.damage],['射速 / 分',Math.round(60/def.shootInterval)],['换弹 / 秒',+FishEquipment.reloadSeconds(def,fitting.chest,fitting.skin).toFixed(2)]].forEach(function(pair){
       var stat=document.createElement('span'),value=document.createElement('b');stat.textContent=pair[0];value.textContent=pair[1];stat.appendChild(value);specs.appendChild(stat);
     });
     button.insertBefore(specs,button.querySelector('p'));
@@ -6812,6 +6988,10 @@ function openInvSlot(team,slot){
  dialog.onclick=function(ev){if(ev.target===dialog){var r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dialog.close();}};
  dialog.onclose=function(){var target=document.getElementById(origin);if(target)target.focus({preventScroll:true});};
  dialog.showModal();var selected=choices.querySelector('.is-equipped');if(selected)selected.focus({preventScroll:true});
+}
+function chestSummary(kit){
+  var a=FishEquipment.extraMags(FishEquipment.chestId,kit.skin,'primary'),b=FishEquipment.extraMags(FishEquipment.chestId,kit.skin,'secondary');
+  return '主武器 +'+a+' 匣（'+(PVP_WEAPON_DEFS[kit.primary].magSize*a)+' 发），副武器 +'+b+' 匣（'+(PVP_WEAPON_DEFS[kit.secondary].magSize*b)+' 发）。'+(kit.skin==='gpt'?'白龙专属 · 换弹速度 +60%，胸腹和骨盆减伤 30%。':'当前角色只增加备弹。');
 }
 function invCategoryName(it){if(it.slot==='skin')return '角色形象';var c=FishEquipment.categories.filter(function(c){return c[0]===(it.slot==='goggles'?'helmet':it.slot);})[0];return c?c[1]:'';}
 function renderInventory(){
@@ -6847,7 +7027,7 @@ function renderInventory(){
   if(future)preview='<div class="ii-thumb ii-future"><img src="'+img+'" alt="'+it.name+' · 敬请期待" loading="lazy"><span>敬请期待</span></div>';
   else if(img)preview='<div class="ii-thumb"><img src="'+img+'" alt="'+it.name+'" loading="lazy"></div>';
   else preview='<div class="ii-thumb ii-symbol" aria-hidden="true">'+(it.slot==='grenade'?'◉':'⬡')+'</div>';
-  var stats=it.def?'<span class="ii-cartridge">'+FishWeapons.ammoName(it.id)+'</span><span>伤害 <b>'+it.def.damage+'</b></span><span>弹匣 <b>'+it.def.magSize+'</b></span>':it.slot==='goggles'?'<span>头部减伤 <b>20%</b></span><span>耐久 <b>4 次</b></span>':it.slot==='helmet'?'<span>防护 <b>3 次</b></span><span>deepseek娘 <b>爆头免疫</b></span>':it.slot==='melee'?'<span>刃长 <b>49 cm</b></span>':it.readOnly?'<span>'+it.label+'</span>':'';
+  var stats=it.def?'<span class="ii-cartridge">'+FishWeapons.ammoName(it.id)+'</span><span>伤害 <b>'+it.def.damage+'</b></span><span>弹匣 <b>'+it.def.magSize+'</b></span>':it.slot==='chest'?'<span>主副备弹 <b>增加</b></span><span>专属 <b>GPT娘</b></span>':it.slot==='goggles'?'<span>头部减伤 <b>20%</b></span><span>耐久 <b>4 次</b></span>':it.slot==='helmet'?'<span>防护 <b>3 次</b></span><span>deepseek娘 <b>爆头免疫</b></span>':it.slot==='melee'?'<span>刃长 <b>49 cm</b></span>':it.readOnly?'<span>'+it.label+'</span>':'';
   var teams=it.readOnly?[]:it.slot==='skin'?(eq?[it.team]:[]):['red','blue'].filter(function(team){return invEquipped(it,team);});
   d.innerHTML=preview+'<div class="ii-name">'+it.name+'</div><div class="ii-badge">'+(future?'尚未开放':invCategoryName(it))+'</div>'+(stats?'<div class="ii-stats">'+stats+'</div>':'')+(teams.length?'<div class="ii-eq">'+teams.map(invTeamName).join(' / ')+'已装配</div>':'');
   if(!future)d.onclick=function(){INVENTORY.selected=it.id;renderInventory();};(cardHosts[it.id]||grid).appendChild(d);
@@ -6858,15 +7038,16 @@ function renderInvDetail(){
  var host=document.getElementById('inv-detail');if(!host)return;var it=invItems().filter(function(x){return x.id===INVENTORY.selected;})[0];
  if(!it){host.innerHTML='<div class="inv-detail-empty">选择左侧物品查看详情</div>';return;}
  var rows='';function row(label,value){rows+='<div class="id-row"><span>'+label+'</span><b>'+value+'</b></div>';}
- if(it.def){row('弹药型号',FishWeapons.ammoName(it.id));row('伤害',it.def.damage);row('射速',Math.round(60/it.def.shootInterval)+' RPM');row('弹匣',it.def.magSize+' 发');row('换弹',it.def.reloadTime+' 秒');}
+ if(it.def){row('弹药型号',FishWeapons.ammoName(it.id));row('伤害',it.def.damage);row('射速',Math.round(60/it.def.shootInterval)+' RPM');row('弹匣',it.def.magSize+' 发');row('基础换弹',+it.def.reloadTime.toFixed(2)+' 秒');if(it.id==='lmg')row('手持移速','90%');}
+ if(it.slot==='chest'){row('GPT娘 · 主 / 副','+4 匣 / +4 匣');row('专属换弹速度','+60%');row('专属躯干减伤','30% · 胸腹和骨盆');row('其他角色 · 主 / 副','+1 匣 / +3 匣');}
  if(it.slot==='helmet'){row('标准防护','子弹爆头减伤 85%');row('专属加成','deepseek娘 / 伪·Claude娘免疫');row('耐久','3 次 · 第三次抵挡后脱落');row('补充','复活 / 新部署恢复');}
- if(it.slot==='goggles'){row('头部减伤','20%');row('耐久','4 次 · 复活恢复');row('侦察','真·Claude + 狙击开镜 + V');row('持续 / 冷却','3 秒 / 60 秒');row('装备位置','头部 · 与头盔互斥');}
+ if(it.slot==='goggles'){row('头部减伤','20%');row('耐久','4 次 · 复活恢复');row('侦察','真·Claude · 任意武器按 V');row('持续 / 冷却','3 秒 / 60 秒');row('装备位置','头部 · 与头盔互斥');}
  host.innerHTML='<div class="inv-detail-title"><div class="id-name">'+it.name+'</div><div class="id-type">'+invCategoryName(it)+'</div></div><p class="id-description">'+it.desc+'</p><div class="inv-stat-list">'+rows+'</div><div class="inv-equip-actions"></div>';
  var teams=it.slot==='skin'?[it.team]:[INVENTORY.editTeam,INVENTORY.editTeam==='red'?'blue':'red'];
  if(it.readOnly){host.querySelector('.inv-equip-actions').textContent=it.label;return;}
  teams.forEach(function(team,i){
-  var eq=invEquipped(it,team),removable=it.slot==='helmet'||it.slot==='goggles',button=document.createElement('button');button.className='id-equip';button.id=i===0?'btn-inv-equip':'btn-inv-equip-other';button.dataset.team=team;button.disabled=it.available===false||(eq&&!removable);
-  button.textContent=invTeamName(team)+' · '+(eq?(removable?'卸下装备':'已装配'):'装配');button.onclick=function(){invApply(team,removable?'head':it.slot,eq&&removable?null:it.id);var selected=document.getElementById('inv-item-'+it.id);if(selected)selected.focus({preventScroll:true});};host.querySelector('.inv-equip-actions').appendChild(button);
+  var eq=invEquipped(it,team),removable=it.slot==='helmet'||it.slot==='goggles'||it.slot==='chest',button=document.createElement('button');button.className='id-equip';button.id=i===0?'btn-inv-equip':'btn-inv-equip-other';button.dataset.team=team;button.disabled=it.available===false||(eq&&!removable);
+  button.textContent=invTeamName(team)+' · '+(eq?(removable?'卸下装备':'已装配'):'装配');button.onclick=function(){invApply(team,removable&&it.slot!=='chest'?'head':it.slot,eq&&removable?null:it.id);var selected=document.getElementById('inv-item-'+it.id);if(selected)selected.focus({preventScroll:true});};host.querySelector('.inv-equip-actions').appendChild(button);
  });
 }
 
@@ -6883,7 +7064,8 @@ function refreshLobbyInfo() {
   var kit=FishEquipment.forTeam(INVENTORY.loadout,INVENTORY.loadout.team);
   var teamTag=document.getElementById('lobby-kit-team');if(teamTag){teamTag.textContent=invTeamName(INVENTORY.loadout.team);teamTag.setAttribute('data-team',INVENTORY.loadout.team);}
   var head=document.getElementById('lobby-head'),gear=FishEquipment.items.find(function(it){return it.id===(kit.helmet||kit.goggles);});if(head)head.textContent=gear?gear.name:'未佩戴';
-  var progress=document.getElementById('lobby-story-progress');if(progress)progress.textContent=save.story.checkpoint?'第一幕 · 从玄关继续':save.story.act1Complete?'第一幕已完成 · 可重玩':'第一幕 · 白饭与消息';
+  var chest=document.getElementById('lobby-chest');if(chest)chest.textContent=kit.chest?'白龙·战术弹挂':'未佩戴';
+  var progress=document.getElementById('lobby-story-progress');if(progress)progress.textContent=storyCaption();
   var primary=document.getElementById('lobby-primary');if(primary)primary.textContent=PVP_WEAPON_DEFS[kit.primary].name;
   var sidearm=document.getElementById('lobby-sidearm');if(sidearm)sidearm.textContent=(PVP_WEAPON_DEFS[kit.secondary]||PVP_WEAPON_DEFS.pistol).name;
   var nameEl = document.getElementById('lobby-name');
@@ -6938,39 +7120,73 @@ function loadStoryAudio(){
   return storyAudioPending;
 }
 
-/** 剧情模式 · 章节选择界面 */
-function showStorySelect() {
-  setStoryHud(false);
-  state = 'levelSelect';
-  hideAllOverlays();
-  showOverlay('story');
-  var play=document.querySelector('#btn-story-1 .map-play');if(play)play.textContent=save.story.checkpoint?'从玄关继续 →':save.story.act1Complete?'已完成 · 再玩第一幕 →':'进入第一幕 →';
-  var replay=document.getElementById('btn-story-reset');if(replay)replay.hidden=!save.story.checkpoint;
+function storyCaption(){
+  var s=save.story,info=s.checkpoint&&FishStoryKit.info(s.checkpoint.step);
+  return info?'第'+['一','二','三'][info[1]-1]+'幕 · 继续 '+info[2]:s.completed?'第一章已完成 · 可重玩':'第一幕 · 失真的求救';
+}
+function showStorySelect(){
+  setStoryHud(false);state='levelSelect';hideAllOverlays();showOverlay('story');
+  var saved=save.story,info=saved.checkpoint&&FishStoryKit.info(saved.checkpoint.step);
+  for(var i=1;i<=3;i++){
+    var button=document.getElementById('btn-story-'+i),resume=!!info&&info[1]===i;
+    button.disabled=i>saved.unlocked;
+    button.classList.toggle('resume',resume);
+    button.querySelector('.map-play').textContent=button.disabled?'完成第'+['一','二'][i-2]+'幕后解锁':resume?'继续 · '+info[2]+' →':(i<saved.unlocked||saved.completed?'重玩':'进入')+'第'+['一','二','三'][i-1]+'幕 →';
+  }
+  document.getElementById('btn-story-reset').hidden=!info;
+}
+function startStoryStage(stageId,replay){
+  if(sceneLoadPending)return;
+  var act=Number(stageId.slice(-1)),saved=save.story.checkpoint;
+  if(!(act>=1&&act<=save.story.unlocked))return;
+  var resume=!replay&&saved&&FishStoryKit.info(saved.step)[1]===act?saved:null;
+  restartGame(true);storyStageId=stageId;storyShoulder=storyShoulderTarget=1;gameMode='story';
+  loadGameWorld(function(){
+    enterGameWorld();hideAllOverlays();gun.group.visible=false;player.hp=CFG.maxHp;
+    setStoryHud(true);
+    storyRuntime=FishStoryAct1.create({
+      home:storyHome,scene:scene,obstacles:obstacles,player:player,camera:camera,ui:document.getElementById('story-hud'),
+      act:act,resume:resume,defs:WEAPONS,crouched:function(){return crouchT>.5;},keys:function(){return keys;},
+      resetMotion:function(){releaseGameplayInput();crouchT=0;player.motion.set(0,0,0);if(localCharacter)localCharacter.reset();},
+      release:releaseGameplayInput,
+      pointer:function(lock){
+        if(!lock){if(isPointerLocked()&&document.exitPointerLock)document.exitPointerLock();}
+        else if(state==='playing')requestLockWithFallback();
+      },
+      voice:function(key,position){var voice=getVoices();if(voice)voice.play([key],position,1,false);},
+      clearVoice:function(){if(voices)voices.clear();},
+      sound:function(id,arg){if(Sfx[id])return Sfx[id](arg);},
+      gear:function(h,c){equipHeadgear(player,localCharacter,h===FishEquipment.helmetId?h:null,h===FishEquipment.gogglesId?h:null,'deepseek',c);},
+      stopAttack:cancelPlayerMelee,
+      attack:function(id){
+        if(id==='knife'){viewCharacter.startAttack(false);localCharacter.startAttack(false);return;}
+        playSfx(WEAPONS[id].key==='1'?'rifleShot':'pistolShot',.5);
+        viewCharacter.fire();localCharacter.fire();
+      },
+      checkpoint:function(snapshot){
+        var s=save.story;s.checkpoint=snapshot;s.unlocked=Math.max(s.unlocked,FishStoryKit.info(snapshot.step)[1]);s.act1Complete=s.unlocked>=2;persistSave();
+      },
+      complete:function(result){
+        var s=save.story;s.completed=true;s.checkpoint=null;s.bestTime=s.bestTime?Math.min(s.bestTime,result.seconds):result.seconds;persistSave();
+        releaseGameplayInput();if(voices)voices.clear();state='storyComplete';storyRuntime.motor(false);setStoryHud(false);
+        document.getElementById('works-ending').textContent=result.ending;
+        document.getElementById('story-result-detail').textContent='行动用时 '+Math.floor(result.seconds/60)+' 分 '+result.seconds%60+' 秒　 /　 警报 '+result.alarms+' 次　 /　 回收 '+result.items+' 类物资';
+        document.getElementById('story-result').classList.remove('hidden');if(document.exitPointerLock&&isPointerLocked())document.exitPointerLock();
+      }
+    });
+    syncLocalCharacter(0);syncCamera();storyRuntime.project();
+  },'story');
 }
 
-/** 进入剧情模式的某一关 */
-function startStoryStage(stageId,replay) {
-  if(sceneLoadPending)return;
-  restartGame(true);
-  if(replay){save.story.checkpoint=null;persistSave();}
-  storyStageId = stageId || 'story-1-1';
-  storyShoulder=storyShoulderTarget=1;
-  gameMode = 'story';
-  loadGameWorld(function () {
-    enterGameWorld();
-    hideAllOverlays();
-    gun.group.visible=false;player.hp=CFG.maxHp;
-    setStoryHud(true);
-    storyRuntime=FishStoryAct1.create({home:storyHome,scene:scene,obstacles:obstacles,player:player,ui:document.getElementById('story-hud'),resume:save.story.checkpoint==='foyer',savedTime:save.story.checkpointTime,savedCatches:save.story.checkpointCatches,crouched:function(){return crouchT>.5;},
-      resetMotion:function(){releaseGameplayInput();crouchT=0;player.motion.set(0,0,0);if(localCharacter)localCharacter.reset();},
-      voice:function(key,position){var voice=getVoices();if(voice)voice.play([key],position,.85,false);},
-      checkpoint:function(value,stats){save.story.checkpoint=value;save.story.checkpointTime=stats?stats.seconds:0;save.story.checkpointCatches=stats?stats.catches:0;persistSave();},
-      complete:function(result){save.story.act1Complete=true;save.story.checkpoint=null;save.story.bestTime=save.story.bestTime?Math.min(save.story.bestTime,result.seconds):result.seconds;persistSave();releaseGameplayInput();if(voices)voices.clear();
-        state='storyComplete';setStoryHud(false);document.getElementById('story-result-detail').textContent='第一幕已完成 · 被发现 '+result.catches+' 次 · 潜行用时 '+Math.floor(result.seconds/60)+' 分 '+result.seconds%60+' 秒';
-        document.getElementById('story-result').classList.remove('hidden');if(document.exitPointerLock&&isPointerLocked())document.exitPointerLock();}
-    });
-    syncLocalCharacter(0);syncCamera();
-  }, 'story');
+function updateStoryView(){
+  var s=storyRuntime.state,w=s.bag.held,show=storyFirst()&&s.modal!=='dialog'&&w!=='unarmed';
+  gun.group.visible=show;
+  if(!show)return;
+  var reload=s.reload?Math.sin(Math.PI*s.reload/WEAPONS[w].reloadTime):0;
+  var bob=player.onGround?Math.min(1,Math.hypot(player.motion.x,player.motion.z)/3):0;
+  gun.group.position.set(.28+reload*.08,(w==='knife'?-.22:-.27)+Math.sin(time*9)*.009*bob-reload*.11-s.swapping*.74,(w==='knife'?-.48:-.55)+s.recoil+reload*.08);
+  gun.group.rotation.set(s.recoil*.65-reload*.25,reload*.28,-reload*.45-s.swapping*.93);
+  gun.flashMesh.visible=s.flash>0;gun.light.intensity=s.flash*55;
 }
 
 // 真实锁定状态（不能用 state 判定：state 要等 pointerlockchange 事件才更新，
@@ -7025,6 +7241,7 @@ function requestGameFullscreen() {
 }
 
 function releaseGameplayInput() {
+  if(storyRuntime)storyRuntime.mouse(false);
   setFieldMap(false);closeScope(true);
   player.motion.set(0,0,0);
   if(deathView)deathView.needsRelease=false;
@@ -7129,6 +7346,12 @@ function onKeyDown(ev) {
   if(ev.code==='Escape'&&pointerGateActive){showOverlay('pause');return;}
   // 蹲下时 Ctrl+W / Ctrl+R 等仍作游戏输入，捕获失败的浏览器则尽力阻止默认行为。
   if(state === 'playing' && GAME_KEYS.indexOf(ev.code) >= 0 && ev.preventDefault)ev.preventDefault();
+  if(state==='playing'&&conquest&&PVP.roundState==='live'&&player.hp<=0&&/^(Digit|Numpad)[0-4]$/.test(ev.code)){
+    var index=+ev.code.slice(-1),flag=conquest.flags[index-1];
+    if(!flag||conquest.secure(PVP.myTeam,flag))conquest.preference=flag?flag.id:index===0?'base':'auto';
+    else showNotice(flag.id+' 暂不可部署');
+    updatePvpScore();return;
+  }
   if(state==='playing'&&ev.code==='KeyM'&&gameMode==='pvp'){
     if(!ev.repeat&&!keys.Tab&&player.hp>0&&PVP.active&&(PVP.roundState==='live'||PVP.roundState==='prepare'))setFieldMap(true);
     return;
@@ -7137,14 +7360,20 @@ function onKeyDown(ev) {
     if(!ev.repeat&&canCallWave()){startWave(wave.number+1);updateWaveDisplay();}
     return;
   }
+  if(state==='playing'&&ev.code==='KeyQ'&&gameMode==='endless'){if(!ev.repeat)castTide();return;}
   if(state === 'playing' && ev.code === 'KeyV'){if(!ev.repeat)activateRecon();return;}
   if(state === 'playing' && ev.code === 'Enter'&&ev.altKey){ev.preventDefault();requestGameFullscreen();return;}
+  if(gameMode==='story'&&ev.code==='Escape'&&state==='playing'&&storyRuntime&&['bag','tune','waybill','works'].includes(storyRuntime.state.modal)){
+    ev.preventDefault();if(!ev.repeat)storyRuntime.key(ev.code);return;
+  }
   if(gameMode==='story'&&ev.code!=='Escape'){
     if(state!=='playing'||!storyRuntime)return;
     keys[ev.code]=true;
-    if(!ev.repeat){if(ev.code==='KeyQ'&&storyRuntime.canMove())storyShoulderTarget*=-1;
-      if(ev.code==='KeyF')storyRuntime.interact();if(ev.code==='KeyE'||ev.code==='Enter'||(ev.code==='Space'&&!storyRuntime.canMove()))storyRuntime.advance();
-      else if(ev.code==='Space'&&storyRuntime.canMove()&&player.onGround){player.velY=CFG.jumpSpeed;player.onGround=false;Sfx.jump();}}
+    if(!ev.repeat){
+      if(storyRuntime.key(ev.code))return;
+      if(ev.code==='KeyQ'&&!storyFirst())storyShoulderTarget*=-1;
+      else if(ev.code==='Space'&&storyRuntime.canMove()&&player.onGround){player.velY=CFG.jumpSpeed;player.onGround=false;Sfx.jump();}
+    }
     return;
   }
   if(state === 'playing' && ev.code === 'KeyF'){if(!ev.repeat)pickupWeapon();return;}
@@ -7218,6 +7447,7 @@ function onKeyDown(ev) {
     if (player.onGround) {
       player.velY = CFG.jumpSpeed;
       player.onGround = false;
+      printBurst('jump',player.pos,0xffdc9c,.08);
       camFx.sway = 1; camFx.swayT = 0;   // 起跳摄像机轻微摆动
       Sfx.jump();
     }
@@ -7356,7 +7586,7 @@ function initTouchControls() {
 function onMouseDown(ev) {
   if (state !== 'playing') return;
   if(!isPointerLocked()&&lockMode==='locked'&&(ev.target===dom.canvas||ev.target===document.body)){requestLockWithFallback(true);return;}
-  if(gameMode==='story')return;
+  if(gameMode==='story'){if(storyRuntime&&ev.button===0)storyRuntime.mouse(true);return;}
   if(hasDeathView()){
     if(ev.target&&ev.target!==dom.canvas&&ev.target!==document.body)return;
     if(ev.button===0)nextSpectator();else if(ev.button===2)returnToCorpseView();
@@ -7377,12 +7607,14 @@ function onMouseDown(ev) {
   shootOnce();   // 按下即发射第一发（手枪点射完全靠这里；步枪之后由主循环连发）
 }
 function onMouseUp(ev) {
+  if(gameMode==='story'&&storyRuntime&&ev.button===0){storyRuntime.mouse(false);return;}
   if(ev.button===2)closeScope();
   if (ev.button === 0) { fireHeld = false;releaseGrenade(); }
   if(ev.button===0&&deathView)deathView.needsRelease=false;
 }
 function onMouseMove(ev) {
   if (state !== 'playing') return;
+  if(gameMode==='story'&&storyRuntime&&!storyRuntime.canMove())return;
   var dx, dy;
   if (lockMode === 'locked') {
     if (document.pointerLockElement !== dom.canvas) return;
@@ -7398,7 +7630,7 @@ function onMouseMove(ev) {
   var aimSens=sens*(1-scopeBlend*.70);
   player.yaw -= dx * aimSens;
   player.pitch -= dy * aimSens;
-  player.pitch = gameMode==='story'?clamp(player.pitch,-.85,.55):clamp(player.pitch,-1.55,1.55);
+  player.pitch = gameMode==='story'&&!storyFirst()?clamp(player.pitch,-.85,.55):clamp(player.pitch,-1.55,1.55);
 }
 function onPointerLockChange() {
   var locked = isPointerLocked();
@@ -7418,6 +7650,7 @@ function onPointerLockChange() {
     return;
   }
   // 失去锁定：拖动瞄准模式本就不依赖锁定，无需暂停
+  if(storyRuntime&&['bag','works'].includes(storyRuntime.state.modal))return;
   if (lockMode === 'fallback'||pointerGateActive) return;
   pauseGameplay();
 }
@@ -7455,7 +7688,7 @@ function updatePlayer(dt) {
     // 移速：基础 ×（技能 + 连杀加成）；步枪大扩容弹夹在基础移速上扣 5%，弹鼓在最终移速上再扣 10%
     var wpen = weaponSpeedPenalty();
     var spdNow = CFG.walkSpeed * wpen.base * (1 + upgrades.speed * CFG.upgradeSpeedPerLevel + comboBonus().speed) * wpen.final;
-    if(gameMode==='story')spdNow=keys.ShiftLeft||keys.ShiftRight?2.3:1.1;
+    if(gameMode==='story')spdNow=storyRuntime.speed(keys.ShiftLeft||keys.ShiftRight);
     if(viewCharacter&&viewCharacter.attack)spdNow*=.35;
     spdNow *= (1 - CROUCH_SPEED_MUL * crouchT);   // 蹲下移速减半
     if(gameMode==='endless')spdNow*=radiation.speedAt(player.pos);
@@ -7467,7 +7700,7 @@ function updatePlayer(dt) {
   }
 
   var oldX=player.pos.x,oldZ=player.pos.z;
-  var impact=FishPhysics.step(player,moveX,moveZ,dt,{obstacles:obstacles,radius:CFG.playerRadius,height:eyeHeightNow()+.16,gravity:CFG.gravity,limit:playerArenaLimit(),stepHeight:gameMode==='pvp'?.26:0});
+  var impact=FishPhysics.step(player,moveX,moveZ,dt,{obstacles:obstacles,radius:CFG.playerRadius,height:eyeHeightNow()+.16,gravity:CFG.gravity,limit:playerArenaLimit(),stepHeight:gameMode==='pvp'?.26:storyRuntime&&storyRuntime.state.zone==='pump'?.21:0});
   if(dt>0)player.motion.set((player.pos.x-oldX)/dt,player.velY,(player.pos.z-oldZ)/dt);
   if(impact.landSpeed>0){
     camFx.land=Math.min(1,.35+impact.landSpeed/(CFG.jumpSpeed*1.6));
@@ -7501,7 +7734,7 @@ function updateGun(dt) {
   gun.group.position.x=.28;
   gun.group.rotation.y=0;
   gun.pistolGroup.slide.position.z=gun.recoil*.42;
-  var reloadK=ammo.reloading ? 1-ammo.reloadTimer/weaponDef().reloadTime : 0;
+  var reloadK=ammo.reloading ? 1-ammo.reloadTimer/playerReloadTime() : 0;
   var reloadPose=ammo.reloading ? Math.sin(Math.PI*Math.max(0,Math.min(1,reloadK))) : 0;
   gun.rifleGroup.magazine.position.y=-.06-reloadPose*.12;
 
@@ -7521,15 +7754,20 @@ function updateGun(dt) {
 // ---------------------------------------------------------------- 主循环
 var miniMapTimer = 0,fieldHudTimer=0;
 function update(dt) {
+  if(window.FishArcadeFX)FishArcadeFX.update(state==='playing'?dt:0);
   updateSniperCycle(dt);
   updateScope(dt);
   if(gameMode==='story'){
-    if(state==='playing'){time+=dt;storyShoulder+=(storyShoulderTarget-storyShoulder)*(1-Math.exp(-12*dt));updatePlayer(dt);if(storyRuntime)storyRuntime.update(dt);syncLocalCharacter(dt);syncCamera();}
-    if(gun.group)gun.group.visible=false;updateBgm(dt);return;
+    if(storyRuntime)storyRuntime.motor(state==='playing');
+    if(state==='playing'&&storyRuntime){
+      time+=dt;storyShoulder+=(storyShoulderTarget-storyShoulder)*(1-Math.exp(-12*dt));updatePlayer(dt);
+      storyRuntime.update(dt);syncLocalCharacter(storyRuntime.state.modal?0:dt);syncCamera();updateStoryView();storyRuntime.project();
+    }
+    updateBgm(dt);return;
   }
   time += dt;
   if (state === 'playing') playingTime += dt;
-  shootCd = Math.max(0, shootCd - dt);
+  shootCd = shootCd>0&&(fireHeld||touchFiring)&&weaponDef().auto&&!ammo.reloading&&!weaponSwitch?shootCd-dt:Math.max(0,shootCd-dt);
   hurtCd = Math.max(0, hurtCd - dt);
   for (var hk in hurtCdByKind) { if (hurtCdByKind[hk] > 0) hurtCdByKind[hk] = Math.max(0, hurtCdByKind[hk] - dt); }
   if (dom.damageFlash && dom.damageFlash.style.opacity !== '0') {
@@ -7564,15 +7802,13 @@ function update(dt) {
         updateHUD();
       }
     }
-  } else {
-    updateBoss(dt);   // 暂停/结算时 Boss 仍做视觉动画
   }
   // 换弹进程（1.5 秒后扣备弹补弹夹）
   if (ammo.reloading && state === 'playing') {
     ammo.reloadTimer -= dt;
     if (dom.reloadWrap) {
       dom.reloadWrap.style.display = 'block';
-      dom.reloadFill.style.width = Math.max(0, Math.min(100, (1 - ammo.reloadTimer / weaponDef().reloadTime) * 100)) + '%';
+      dom.reloadFill.style.width = Math.max(0, Math.min(100, (1 - ammo.reloadTimer / playerReloadTime()) * 100)) + '%';
     }
     if (ammo.reloadTimer <= 0) {
       var need = magSizeNow() - ammo.mag;
@@ -7618,21 +7854,26 @@ function update(dt) {
 
 
 var sceneLoadPending=false;
-function loadGameWorld(ready,mode){
+function loadGameWorld(ready,mode,rules){
   if(sceneLoadPending)return;sceneLoadPending=true;state='loading';hideAllOverlays();
   pauseAfterLoad=false;primePointerLockForLoad();requestGameFullscreen();
   var overlay=document.getElementById('loading-overlay'),fill=document.getElementById('loading-fill'),label=document.getElementById('loading-label'),pct=document.getElementById('loading-percent'),track=document.getElementById('loading-track');
   overlay.classList.remove('hidden');document.getElementById('loading-back').classList.add('hidden');
-  if(window.FishUI)FishUI.beginLoading(mode||'endless');
+  if(window.FishUI)FishUI.beginLoading(mode||'endless',rules,mode==='story'?Number(storyStageId.slice(-1)):0);
   function progress(n,text){fill.style.width=n+'%';pct.textContent=n+'%';label.textContent=text;track.setAttribute('aria-valuenow',n);}
   function paint(){return new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});});}
   (async function(){
     try{
-      progress(4,mode==='story'?'准备回家 · 白饭与消息':mode==='pvp'?'准备载入沙海双城':'准备载入沙海哨站');await paint();
-      progress(8,'载入战斗角色');await paint();await FishCharacters.load(function(text){progress(16,text);},mode==='story'?['deepseek']:mode==='pvp'?FishEquipment.characters.filter(function(c){return c.available;}).map(function(c){return c.id;}):Array.from(new Set(['deepseek',INVENTORY.loadout.skin])));
-      if(mode==='story')await loadStoryAudio();
+      progress(4,mode==='story'?'第一章 · 潮汐以北':mode==='pvp'?'准备载入沙海双城':'准备载入沙海哨站');await paint();
+      progress(8,'载入战斗角色');await paint();await FishCharacters.load(function(text){progress(16,text);},mode==='story'?['deepseek','claude_fake','claude_true']:mode==='pvp'?FishEquipment.characters.filter(function(c){return c.available;}).map(function(c){return c.id;}):Array.from(new Set(['deepseek',INVENTORY.loadout.skin])));
+      if(window.FishScenery){
+        progress(18,mode==='story'?'布置月光小屋':'装配沙海建筑与街景');
+        await FishScenery.load(mode);
+      }
+      if((!mode||mode==='endless')&&window.FishTideBoss){progress(19,'唤醒潮汐领主');await paint();await FishTideBoss.load();}
+      if(mode==='story')await Promise.all([loadStoryAudio(),FishNight.load()]);
       var steps=buildEnvironmentSteps(mode),step;while(!(step=steps.next()).done){progress(step.value.progress,step.value.label);await paint();}
-      if(!mode||mode==='endless')buildMiniMap();progress(84,mode==='story'?'安排家中的巡逻与对白':'初始化地图与战斗');await paint();
+      if(!mode||mode==='endless')buildMiniMap();progress(84,mode==='story'?'布置夜街与实验室':'初始化地图与战斗');await paint();
       // ready 创建模式需要的实体；加载状态锁住模拟直到资源准备完成。
       ready();ensureRagdolls();state='loading';progress(92,'预热材质与着色器');await paint();
       // Warm the actual linear/offscreen and output variants behind the loading
@@ -7652,7 +7893,7 @@ function loadGameWorld(ready,mode){
 /** 进入游戏世界：按需构建场景（只构建一次，之后复用到卸载为止） */
 function enterGameWorld() {
   var entryKit=FishEquipment.forTeam(INVENTORY.loadout,gameMode==='pvp'?PVP.myTeam:'red');
-  if(gameMode==='endless'&&playingTime===0&&kills===0){weaponSlots={primary:entryKit.primary,secondary:entryKit.secondary};equipWeapon(entryKit.secondary);}
+  if(gameMode==='endless'&&playingTime===0&&kills===0)deployEndlessKit(entryKit);
   // 剧情模式（story）：场景已由 loadGameWorld('story') 建好，不要再覆盖成无尽沙漠
   if (activeWorldMode === 'story') {
     if (!envBuilt) { buildEnvironment('story'); }
@@ -7661,7 +7902,7 @@ function enterGameWorld() {
     buildMiniMap();
   }
   ensurePlayerCharacter();
-  if(gameMode!=='story')equipHeadgear(player,localCharacter,entryKit.helmet,entryKit.goggles,entryKit.skin);
+  if(gameMode!=='story')equipHeadgear(player,localCharacter,entryKit.helmet,entryKit.goggles,entryKit.skin,entryKit.chest);
   // ★ N6 修复：首次进入游戏时提示三武器切换（V0.5.0 的核心操作，
   //   原来在任何教学文本里都没有出现，不看 README 的玩家根本不知道有步枪和匕首）
   if (!save.tutorialShown&&gameMode!=='story') {
@@ -7684,15 +7925,22 @@ function isUiOnlyState() {
  * depth. Other cameras, hitboxes and death poses keep the complete rig. */
 function renderGameView(viewCamera) {
   var activeCamera=viewCamera||camera,hidden=[],restoreBodies=[];
+  if(gameMode==='pvp'&&PVP.active)layoutAllyTags(activeCamera);
+  if(flagView&&state==='playing')flagView.render(activeCamera);
   function hide(object){if(object){hidden.push([object,object.visible]);object.visible=false;}}
   function shadowOnly(object){if(window.FishRenderStyle)restoreBodies.push(FishRenderStyle.shadowOnly(object));else hide(object);}
   if(activeCamera===camera){
-    if(localCharacter&&gameMode!=='story')shadowOnly(localCharacter.root);
-    if(localCharacter&&gameMode==='story'){
+    if(localCharacter&&(gameMode!=='story'||storyFirst()))shadowOnly(localCharacter.root);
+    if(localCharacter&&gameMode==='story'&&!storyFirst()){
       var distance=Math.hypot(camera.position.x-player.pos.x,camera.position.z-player.pos.z);
       if(distance<2.05){var originals=[];localCharacter.meshes.forEach(function(mesh){var source=mesh.material,fade=storyViewMaterials.get(source);if(!fade){fade=source.clone();fade.userData=Object.assign({},source.userData,{artShared:false});fade.transparent=true;fade.alphaTest=.01;fade.depthWrite=true;fade.side=THREE.FrontSide;FishRenderStyle.material(fade,'character');storyViewMaterials.set(source,fade);}fade.opacity=clamp((distance-.45)/1.6,.12,1);originals.push([mesh,source]);mesh.material=fade;});restoreBodies.push(function(){originals.forEach(function(p){p[0].material=p[1];});});}
     }
     var watched=deathViewTarget();if(watched)shadowOnly(watched.mesh);
+    if(localCorpse&&hasDeathView()&&deathView.mode==='orbit'){
+      // The camera begins inside the newly created rig before the boom pulls back.
+      var skull=localCorpse.rig.capsules[0];
+      if(deathView.age<.18||camera.position.distanceToSquared(skull.a)<.64)shadowOnly(localCorpse.rig.root);
+    }
   }else{
     hide(gun.group);hide(camera.getObjectByName('手雷/第一人称'));
   }
@@ -7706,7 +7954,7 @@ function renderGameView(viewCamera) {
     else renderer.render(scene,activeCamera);
     if(activeCamera===camera&&reconEligible()&&PVP.clock<reconActiveUntil&&window.FishReconFX){
       if(!reconFx)reconFx=FishReconFX.create(renderer);
-      reconFx.render(enemies.filter(function(e){return e.isBot&&e.alive&&e.team!==PVP.myTeam;}).map(function(e){return e.character;}),camera);
+      reconFx.render(enemies.filter(function(e){return e.isBot&&e.alive&&e.team!==PVP.myTeam;}).map(function(e){return e.character;}),camera,PVP.clock);
     }else if(reconFx)reconFx.clear();
   }finally{restoreBodies.forEach(function(restore){restore();});hidden.forEach(function(entry){entry[0].visible=entry[1];});}
 }
@@ -7816,6 +8064,7 @@ function init() {
   ammo.mag = magSizeNow();
   ammo.reserve = WEAPONS.pistol.reserveStart;
   weaponAmmo = {
+    lmg: {mag:60,reserve:180},
     sniper: {mag:5,reserve:20},
     pistol: { mag: WEAPONS.pistol.magSize, reserve: WEAPONS.pistol.reserveStart },
     rifle:  { mag: WEAPONS.rifle.magSize,  reserve: WEAPONS.rifle.reserveStart },
@@ -7823,7 +8072,7 @@ function init() {
   };
   itemTimer = rand(CFG.itemIntervalMin, CFG.itemIntervalMax);
   // 血条数值由 HTML 静态 span 承载；仅在无子元素时兜底设置名字（避免 textContent 覆盖清除数字子元素）
-  if (dom.bossName && dom.bossName.children.length === 0) dom.bossName.textContent = '超级蓝色大肥鱼';
+  if (dom.bossName && dom.bossName.children.length === 0) dom.bossName.textContent = '潮汐领主 · 逐浪';
   if (dom.bossHpCur) dom.bossHpCur.textContent = '15';
   if (dom.bossHpMax) dom.bossHpMax.textContent = '15';
   updateHUD();
@@ -7888,6 +8137,7 @@ function init() {
   document.addEventListener('click', function (ev) {
     if (state !== 'playing' || lockMode !== 'locked') return;
     if (isPointerLocked()) return;
+    if(gameMode==='story'&&ev.composedPath().includes(document.getElementById('story-hud')))return;
     var t = ev.target;
     if (t && t.closest && t.closest('.overlay')) return;   // 不抢 UI 的点击
     requestLockWithFallback(true);
@@ -7936,8 +8186,10 @@ function init() {
   bind('btn-mode-endless', function () { showMapSelect(); });
   bind('btn-mode-campaign', function () { showStorySelect(); });
   bind('btn-story-1', function () { startStoryStage('story-1-1'); });
+  bind('btn-story-2',function(){startStoryStage('story-1-2');});
+  bind('btn-story-3',function(){startStoryStage('story-1-3');});
   bind('btn-story-back', function () { showLevelSelect(); });
-  bind('btn-story-reset', function () { startStoryStage('story-1-1',true); });
+  bind('btn-story-reset',function(){if(save.story.checkpoint)startStoryStage('story-1-'+FishStoryKit.info(save.story.checkpoint.step)[1],true);});
   bind('btn-story-replay', function () { startStoryStage('story-1-1',true); });
   bind('btn-story-finish', function () { restartGame(true);showStorySelect(); });
   bind('btn-mode-pvp', function () { showRoomList(); });
@@ -7951,17 +8203,25 @@ function init() {
   bind('btn-room-start', function () { startFromRoom(); });
   bind('btn-room-leave', function () { leaveRoom(); });
   bind('btn-room-simjoin', function () { simulateHumanJoin(); });
+  var crRules=document.getElementById('cr-rules');
+  if(crRules)crRules.addEventListener('change',syncRoomRules);
+  if(document.querySelectorAll)document.querySelectorAll('[data-rules]').forEach(function(btn){
+    btn.addEventListener('click',function(){quickRules=btn.dataset.rules;refreshQuickRules();});
+  });
+  var sizeSelect=document.getElementById('lobby-size');
+  if(sizeSelect)sizeSelect.addEventListener('change',refreshQuickRules);
   var crModeEl = document.getElementById('cr-mode');
   if (crModeEl) crModeEl.addEventListener('change', updateCreateRoomFillRow);
 
+  bind('btn-result-lobby',function(){restartGame(true);showLevelSelect();});
   if (btnRestart) btnRestart.addEventListener('click', function () {
     // 歼灭战结束后「再来一局」直接载入新的 FPS 对局
     var wasPvp = (gameMode === 'pvp') || PVP.over;
-    var rematch=wasPvp?{team:PVP.myTeam,skins:INVENTORY.loadout.skins,teamSize:PVP.teamSize,difficulty:PVP.difficulty,ticketMultiplier:PVP.ticketMultiplier,roster:PVP.roster}:null;
+    var rematch=wasPvp?{rules:PVP.rules,team:PVP.myTeam,skins:INVENTORY.loadout.skins,teamSize:PVP.teamSize,difficulty:PVP.difficulty,ticketMultiplier:PVP.ticketMultiplier,roster:PVP.roster}:null;
     restartGame(true);                 // 先完整重置世界，回到主菜单态
     if (wasPvp) {
       PVP.over = false;
-      loadGameWorld(function(){startPvp(rematch);},'pvp'); // 保留上一场的人数、难度和额度
+      loadGameWorld(function(){startPvp(rematch);},'pvp',rematch.rules); // 保留上一场的人数、难度和额度
     }
   });
   var btnVictoryRestart = document.getElementById('btn-victory-restart');
@@ -8022,21 +8282,7 @@ function init() {
   var btnLevelBack = document.getElementById('btn-level-back');
   if (btnLevelDesert) btnLevelDesert.addEventListener('click', function () {
     if (state !== 'levelSelect') return;
-    gameMode = 'endless';                 // 从对战模式切回时重置
-    PVP.active = false;
-    var psc = document.getElementById('pvp-score');
-    if (psc) psc.classList.remove('show');
-    setWeaponBarMode('endless');
-    // 结算界面恢复成无尽模式口径
-    if (gameoverStatHTML) {
-      var gsl = document.querySelector('#gameover-overlay .stat-line');
-      var gsd = document.querySelector('#gameover-overlay .stat-detail');
-      if (gsl && gameoverStatHTML.line !== null) gsl.innerHTML = gameoverStatHTML.line;
-      if (gsd && gameoverStatHTML.detail !== null) gsd.innerHTML = gameoverStatHTML.detail;
-      var grec = document.querySelector('#final-record');
-      if (grec) grec.style.display = '';
-    }
-    loadGameWorld(function(){enterGameWorld();hideAllOverlays();});
+    startEndlessDesert();
   });
   if (btnLevelBack) btnLevelBack.addEventListener('click', function () {
     state = 'menu';
@@ -8079,11 +8325,12 @@ window.FishGame = {
     getParticles: function(){return particles;},
     fireBossBall: fireBossBall,
     updateBossWeaponAim: updateBossWeaponAim,
-    setParticles: function(on){save.settings.particles=!!on;if(!on && combatFx)combatFx.clear();},
+    setParticles: function(on){save.settings.particles=!!on;if(!on&&window.FishArcadeFX)FishArcadeFX.clear();if(!on && combatFx)combatFx.clear();},
     previewExplosion: function(x,y,z,r){if(save.settings.particles){var p=new THREE.Vector3(x,y,z);combatFx.explosion(p,r||4);spawnBurst(p,0xffce83,28,5);}},
     getState: function () { return state; },
     getCamFx: function () { return camFx; },
     getWave: function () { return wave; },
+    getTide: function(){return tideRun&&tideRun.status();},
     startWave: startWave,
     getComboBonus: function () { return comboBonus(); },
     getAchievements: function () { return JSON.parse(JSON.stringify(save.achievements)); },
@@ -8143,21 +8390,23 @@ window.FishGame = {
     },
     startPvp: startPvp,
     getPvpTactics: function(){return pvpTactics;},
+    getConquest: function(){return conquest;},
     getPvpActors: function(){return pvpBuildActors();},
     getDeathView: function(){return deathView?{mode:deathView.mode,targetId:deathView.targetId,yaw:deathView.yaw,pitch:deathView.pitch,distance:deathView.distance,age:deathView.age,center:deathView.center.clone(),needsRelease:deathView.needsRelease}:null;},
     pvpSnapshot: function(){return {tickets:Object.assign({},PVP.tickets),limit:PVP.ticketLimit,teamSize:PVP.teamSize,respawn:PVP.respawnT,protection:PVP.protection,roundTime:PVP.roundTime,clock:PVP.clock,actors:enemies.filter(function(e){return e.isBot;}).map(function(e){return {id:e.pvpId,team:e.team,x:e.mesh.position.x,z:e.mesh.position.z,alive:e.alive,hp:e.hp,state:e.aiState,respawn:e.respawnTimer,kills:e.kills,deaths:e.deaths,shots:e.brain.shots,mag:e.brain.magazines.rifle,memory:e.brain.memory};})};},
-    pvpSetTickets: function(red,blue){PVP.tickets={red:Math.max(1,red|0),blue:Math.max(1,blue|0)};updatePvpScore();},
+    pvpSetTickets: function(red,blue){PVP.tickets.red=Math.max(1,red|0);PVP.tickets.blue=Math.max(1,blue|0);updatePvpScore();},
     pvpDamageBot: function(index,damage){var e=enemies.filter(function(e){return e.isBot;})[index];if(e){e.protection=0;pvpDamageBot(e,damage,true);}},
     getPvp: function () {
       return {
         mode: gameMode, active: PVP.active, over: PVP.over, resultWin:PVP.resultWin,
+        rules:PVP.rules,tickets:Object.assign({},PVP.tickets),ticketLimit:PVP.ticketLimit,conquest:conquest&&conquest.snapshot(),
         roundState: PVP.roundState, prepareT: +(PVP.prepareT || 0).toFixed(2),
         roundNum: PVP.roundNum, myRounds: PVP.myRounds, botRounds: PVP.botRounds,
         winRounds: PVP.winRounds, maxRounds: PVP.maxRounds,
         bots: pvpAliveBots(),
         botTotal: enemies.filter(function (e) { return e.isBot; }).length,
         weapon: currentWeapon,
-        mySkin: PVP.mySkin, myTeam:PVP.myTeam,teamSkins:PVP.teamSkins, myWeapon: PVP.myWeapon,myPrimary:PVP.myPrimary,myGoggles:PVP.myGoggles,
+        mySkin: PVP.mySkin, myTeam:PVP.myTeam,teamSkins:PVP.teamSkins, myWeapon: PVP.myWeapon,myPrimary:PVP.myPrimary,myChest:PVP.myChest,myGoggles:PVP.myGoggles,
       };
     },
     pvpSetRound: function (mine, bots, round) {
@@ -8192,7 +8441,7 @@ window.FishGame = {
     getCharacters: function(){return {stats:FishCharacters.stats(),local:localCharacter,view:viewCharacter,lastHit:lastPartHit};},
     getRagdolls:function(){return {stats:ragdollSystem?ragdollSystem.stats():null,records:ragdollSystem?Array.from(ragdollSystem.records):[],local:localCorpse};},
     getScope:function(){return {held:scopeHeld,inputHeld:scopeInputHeld,cycle:sniperCycle&&{time:sniperCycle.time,duration:FishSniperCycle.duration,reloadQueued:sniperCycle.reloadQueued},blend:scopeBlend,fov:camera.fov,spread:spreadNow(),eligible:reconEligible(),readyAt:reconReadyAt,activeUntil:reconActiveUntil,clock:PVP.clock,fx:reconFx&&reconFx.stats()};},
-    getEquipment:function(){return {player:player.helmet,goggles:player.goggles,plan:PVP.helmetPlan,loose:ragdollSystem?Array.from(ragdollSystem.loose):[]};},
+    getEquipment:function(){return {chest:player.chest,reloadSeconds:playerReloadTime(),player:player.helmet,goggles:player.goggles,plan:PVP.helmetPlan,loose:ragdollSystem?Array.from(ragdollSystem.loose):[]};},
     equipHelmet:function(owner,id,character){equipHelmet(owner,owner===player?localCharacter:owner.character,id,character||'deepseek');},
     damageBot:pvpDamageBot,
     collideActors:function(dt){separateEnemies(dt||0);},
@@ -8273,7 +8522,7 @@ window.FishGame = {
       return {
         children: scene.children.length, meshes: meshes,
         envBuilt: envBuilt, envObjects: envObjects.length,
-        worldMode: activeWorldMode, mapName: storyHome?storyHome.name:fpsMap ? fpsMap.name : '沙海哨站', arena: storyHome?storyHome.half:fpsMap ? fpsMap.half : CFG.arena, modelParts: fpsMap ? fpsMap.modelParts : null,
+        worldMode: activeWorldMode, mapName: storyRuntime?FishStoryKit.info(storyRuntime.step)[2]:storyHome?storyHome.name:fpsMap ? fpsMap.name : '沙海哨站', arena: storyHome?playerArenaLimit():fpsMap ? fpsMap.half : CFG.arena, modelParts: fpsMap ? fpsMap.modelParts : null,
         obstacles: obstacles.length, wallMeshes: wallMeshes.length,
         enemies: enemies.filter(function (e) { return e.alive; }).length,
         trackedEnemies: enemies.length,

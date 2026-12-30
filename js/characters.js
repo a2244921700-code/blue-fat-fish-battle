@@ -26,9 +26,9 @@ async function load(progress,ids){
  ids=ids||Object.keys(manifest.characters);
  if(progress)progress('读取角色与共享动作');await motions();
  for(var id of ids)await loadModel(id);
- if(progress)progress('解析蒙皮、91 个动作与装备');await FishHelmet.load();if(window.FishGoggles)await FishGoggles.load(ids);return assets.deepseek;
+ if(progress)progress('解析蒙皮、91 个动作与装备');await FishHelmet.load();if(window.FishGoggles)await FishGoggles.load(ids);if(window.FishChest)await FishChest.load();return assets.deepseek;
 }
-function profile(weapon){return weapon==='knife'?'Dagger':weapon==='sword'?'LongSword':weapon==='rifle'||weapon==='sniper'?'Rifle':weapon==='pistol'||weapon==='fishpistol'?'Pistol':'Unarmed';}
+function profile(weapon){return weapon==='knife'?'Dagger':weapon==='sword'?'LongSword':weapon==='rifle'||weapon==='lmg'||weapon==='sniper'?'Rifle':weapon==='pistol'||weapon==='fishpistol'?'Pistol':'Unarmed';}
 function locomotionSuffix(state){
  if(state.grounded===false)return 'JumpLoop';
  var crouch=state.crouch?'Crouch':'';
@@ -55,7 +55,7 @@ function create(opts){
   // only during the local render pass, not by removing body meshes or hitboxes.
   if(opts.view)o.visible=o.name==='Mesh_Arms';
  }});
- // Three meshes reference the same cloned bones: one bone texture/update per character.
+ // 同一角色的蒙皮网格复用骨架纹理。
  var sharedSkeleton=meshes[0].skeleton;meshes.forEach(function(m){if(m.skeleton.bones.every(function(b,i){return b===sharedSkeleton.bones[i];})){m.skeleton=sharedSkeleton;}});
  skeletons.forEach(function(s){if(s!==sharedSkeleton)s.dispose();});
  // Calibrate the entire first-person rig against an authored neutral grip,
@@ -69,7 +69,7 @@ function create(opts){
   root.rotation.y=Math.PI;
  }
  var mixer=new T.AnimationMixer(model),actions={},current=null,currentName='',oneShot=null,attack=null,weapon=null,weaponId=null;
- var upper=new Set(manifest.upperBody),fireAction=null,reloadAction=null,lastReload=false,grenadeUpper=null;
+ var upper=new Set(manifest.characters[characterId].upperBody||manifest.upperBody),fireAction=null,reloadAction=null,lastReload=false,grenadeUpper=null;
  var caps=specs.map(function(s,i){return {id:i,part:s[0],multiplier:FishHitboxes.multipliers[s[0]],a:V(),b:V(),radius:s[3]*HEIGHT_SCALE,spec:s};});
  var scale=V(),lastGround=true,lastCrouch=false,aimPitch=0;
  var aimApplied=false,aimChest=new T.Quaternion(),aimNeck=new T.Quaternion();
@@ -104,7 +104,7 @@ function create(opts){
  function cancel(){attack=null;api.attack=null;oneShot=null;if(current&&/Attack/.test(currentName)){current.stop();currentName='';} }
  function equip(id){
   if(id===weaponId)return weapon;restoreBoltPose();restoreAimPose();cancel();weaponId=id;
-  if(opts.view){root.position.copy(viewOrigins[characterId]);if(id==='sniper'){root.position.y-=.05;root.position.z-=.12;}}
+  if(opts.view){root.position.copy(viewOrigins[characterId]);if(id==='lmg'){root.position.x+=.038;root.position.y-=.148;root.position.z-=.135;}if(id==='sniper'){root.position.y-=.05;root.position.z-=.12;}}
   if(weapon){FishArt.disposeTree(weapon);weapon=null;}
   if(id==='grenade'){
    weapon=FishCombat.grenade();weapon.scale.setScalar(opts.view?.38:.5);weapon.muzzleTip=new T.Object3D();weapon.add(weapon.muzzleTip);bones.Socket_Throwable.add(weapon);
@@ -112,8 +112,8 @@ function create(opts){
    // Measured v004 GLB: the mount's +Y is the blade axis (left wrist [+.02,-.037,0]).
    // Convert weapon +Z to mount +Y; the manifest describes the Blender authoring axes.
    weapon=FishCombat.rigBlade(id);weapon.rotation.x=-Math.PI/2;bones.Socket_Melee.add(weapon);
-  }else if(id==='rifle'||id==='sniper'||id==='pistol'||id==='fishpistol'){
-   weapon=FishPvpArt.weapon(id==='rifle'||id==='sniper'?id:'pistol');weapon.scale.setScalar(.5);weapon.rotation.x=-Math.PI/2;weapon.position.set(-.005,.025,-.048);bones.Socket_Weapon.add(weapon);
+  }else if(id==='rifle'||id==='lmg'||id==='sniper'||id==='pistol'||id==='fishpistol'){
+   weapon=FishPvpArt.weapon(id);weapon.scale.setScalar(.5);weapon.rotation.x=-Math.PI/2;weapon.position.set(-.005,.025,-.048);bones.Socket_Weapon.add(weapon);
   }
   if(weapon)weapon.traverse(function(o){if(o.isMesh&&o!==weapon.flash){o.castShadow=!opts.view;o.receiveShadow=!opts.view;}});
   weaponHome=weapon?{position:weapon.position.clone(),rotation:weapon.quaternion.clone(),scale:weapon.scale.clone()}:null;
@@ -138,6 +138,7 @@ function create(opts){
   caps.forEach(function(c){var sp=c.spec;c.a.fromArray(sp[4]||[0,0,0]).applyMatrix4(bones[sp[1]].matrixWorld);c.b.fromArray(sp[5]||[0,0,0]).applyMatrix4(bones[sp[2]].matrixWorld);c.radius=sp[3]*s;});return caps;
  }
  function fire(){
+  if(weapon&&weapon.slide)weapon.slide.position.z=.036;
   var name=profile(weaponId)+'Fire';if(!clips[name])return;
   if(!actions[name+'Upper']){
    var additive=clips[name].clone();T.AnimationUtils.makeClipAdditive(additive,0,clips[profile(weaponId)+'Idle']);
@@ -207,6 +208,13 @@ function create(opts){
   }
   if(!opts.view&&!attack&&!state.reload){
    if(state.aim)aimAt(state.aim);else{beginAimPose();aimPitch=state.pitch||0;bones.Chest.rotateX(-aimPitch*.65);bones.Neck.rotateX(-aimPitch*.2);}
+  }
+  if(weapon){
+   var progress=state.reload&&reloadAction?reloadAction.time/reloadAction.getClip().duration:0;
+   var lift=Math.sin(Math.min(1,progress)*Math.PI);
+   if(weapon.magazine)weapon.magazine.position.y=-.06-.095*lift;
+   if(weapon.disc){weapon.disc.position.y=.063*lift;weapon.disc.rotation.y=lift*.44;}
+   if(weapon.slide)weapon.slide.position.z=Math.max(0,weapon.slide.position.z-dt*.43);
   }
   applyBoltPose(weaponId==='sniper'&&!attack&&!state.reload?state.boltTime:null);
   updateCapsules();api.clip=currentName;api.time=current?current.time:0;return attack;

@@ -43,10 +43,13 @@ function escape(actor,memory,tactics,now){
  var p=actor.position,feet=p.y-(actor.baseY||1.4),here={x:p.x,y:feet+1,z:p.z},current=risk(here,memory,tactics);if(!current)return null;
  var soon=Math.min.apply(null,memory.map(function(m){return m.expires-now;})),reach=Math.max(2,Math.min(9,soon*tactics.level.speed*1.1));
  var candidates=[];
+ // 这里只允许步行。相邻层有独立跳台时，先筛掉不在同一片步行区的候选点。
+ var nav=tactics.nav,island=nav.onJumpIsland&&nav.onJumpIsland({x:p.x,y:feet,z:p.z});
  for(var i=0;i<12;i++)for(var j=1;j<=2;j++){
   var angle=i*Math.PI/6,d=reach*j/2,q={x:p.x+Math.sin(angle)*d,y:feet,z:p.z+Math.cos(angle)*d};
   if(tactics.nav.heightAt){var y=tactics.nav.heightAt(q.x,q.z,feet);if(!Number.isFinite(y))continue;q.y=y;}
   if(!tactics.nav.clear(q.x,q.z,tactics.nav.layered?q.y:undefined))continue;
+  if(nav.onJumpIsland&&island!==nav.onJumpIsland(q))continue;
   var danger=risk({x:q.x,y:q.y+1,z:q.z},memory,tactics);if(danger>=current-.15)continue;
   candidates.push({point:q,danger:danger,score:danger*3+d*.15});
  }

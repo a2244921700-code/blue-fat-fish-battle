@@ -109,11 +109,13 @@ function crateDetails(root,w,h,d){
 }
 function dressCrate(mesh){
   var p=mesh.geometry.parameters;if(!p||!p.width)return;
+  if(window.FishScenery&&FishScenery.has('CargoChest')){FishScenery.replaceBox(mesh,'CargoChest');return;}
   var root=group(mesh,'木箱/立体包边与交叉撑');crateDetails(root,p.width,p.height,p.depth);
 }
 function build(scene,obstacles,wallMeshes){
   var root=group(scene,'沙海商旅哨站/精细模型'),r=random(20261022),clothTime={value:0},animated=[],lights=[],solidCount=0;
   var originals=obstacles.slice();
+  var kit=window.FishScenery&&FishScenery.has('OutpostArch')?FishScenery.batch(root,0,wallMeshes):null;
   function collider(x,y,z,w,h,d,label){
     // 碰撞代理仅作逻辑 AABB；射线使用实际可见的合批模型，避免跨空隙的假墙。
     var proxy=new THREE.Object3D();proxy.name=label;proxy.position.set(x,y,z);root.add(proxy);
@@ -136,18 +138,21 @@ function build(scene,obstacles,wallMeshes){
   // 四向门楼：独立拱石、柱头、厚檐、釉砖和旗杆，而不是一圈薄片。
   [[0,8.5,0],[0,-8.5,PI],[-10.5,0,-PI/2],[10.5,0,PI/2]].forEach(function(p,index){
     var g=group(root,'石拱门楼/'+index);g.position.set(p[0],0,p[1]);g.rotation.y=p[2];var b=new Batch(g);
-    [-1,1].forEach(function(s){
-      b.box('stone',s*2.04,1.6,0,.52,3.2,1.02);b.box('cream',s*2.04,.18,0,.62,.36,1.12);
-      // 柱头高出旧墙顶 5cm，避免新旧两个朝上面再次共面。
-      b.box('cream',s*2.04,3.30,0,.7,.30,1.15);b.box('bronze',s*2.04,2.95,.54,.38,.055,.04);
-      b.box('stone',s*2.47,4.43,0,.48,2.2,.95);
-      for(var y=3.7;y<5.5;y+=.48)b.box('cream',s*2.47,y,.5,.44,.055,.08);
-      lantern(b,s*2.65,2.45,.86);
-    });
-    for(var i=0;i<15;i++)b.add(archGeo(i),i%3?'cream':'stone',0,3.4,-.39);
-    b.box('stone',0,5.65,0,5.5,.30,1);b.box('tile',0,5.86,0,5.65,.14,1.08);b.box('cream',0,6.02,0,5.9,.18,1.25);
-    for(var k=-2;k<=2;k++)b.box('stone',k*1.15,6.30,0,.54,.38,1);
-    b.add(geo('crest',function(){return new THREE.OctahedronGeometry(.23);}), 'bronze',0,5.48,.56,1,1,.35);
+    if(kit)kit.add('OutpostArch',p[0],0,p[1],p[2]);
+    else{
+      [-1,1].forEach(function(s){
+        b.box('stone',s*2.04,1.6,0,.52,3.2,1.02);b.box('cream',s*2.04,.18,0,.62,.36,1.12);
+        // 柱头高出旧墙顶 5cm，避免新旧两个朝上面再次共面。
+        b.box('cream',s*2.04,3.30,0,.7,.30,1.15);b.box('bronze',s*2.04,2.95,.54,.38,.055,.04);
+        b.box('stone',s*2.47,4.43,0,.48,2.2,.95);
+        for(var y=3.7;y<5.5;y+=.48)b.box('cream',s*2.47,y,.5,.44,.055,.08);
+        lantern(b,s*2.65,2.45,.86);
+      });
+      for(var i=0;i<15;i++)b.add(archGeo(i),i%3?'cream':'stone',0,3.4,-.39);
+      b.box('stone',0,5.65,0,5.5,.30,1);b.box('tile',0,5.86,0,5.65,.14,1.08);b.box('cream',0,6.02,0,5.9,.18,1.25);
+      for(var k=-2;k<=2;k++)b.box('stone',k*1.15,6.30,0,.54,.38,1);
+      b.add(geo('crest',function(){return new THREE.OctahedronGeometry(.23);}), 'bronze',0,5.48,.56,1,1,.35);
+    }
     // 只为高处构件补碰撞；门洞自地面到 3.4m 完整保留。
     g.updateMatrixWorld(true);
     [-1,1].forEach(function(side){var c=new THREE.Vector3(side*2.04,3.3,0).applyMatrix4(g.matrixWorld);collider(c.x,c.y,c.z,index<2?.7:1.15,.3,index<2?1.15:.7,'门楼/柱头');});
@@ -165,7 +170,8 @@ function build(scene,obstacles,wallMeshes){
   [-1,1].forEach(function(side){
     [-6.2,6.2].forEach(function(x){
       walls.box('tile',x,3.00,side*9.065,6.35,.24,.07);
-      [-1,1].forEach(function(a){walls.box('stone',x+a*.86,1.95,side*9.12,.16,1.8,.20);});
+      if(kit)kit.add('OrchardBay',x,1.91,side*9.024,side<0?PI:0,.81);
+      else [-1,1].forEach(function(a){walls.box('stone',x+a*.86,1.95,side*9.12,.16,1.8,.20);});
       for(var k=-3;k<=3;k++)walls.box('stone',x+k*.83,.43,side*9.06,.77,.3,.17);
     });
   });walls.flush(wallMeshes);
@@ -182,8 +188,12 @@ function build(scene,obstacles,wallMeshes){
       b.box('timber',wx,wy,d/2+.12,1.02,.08,.09);
     }
     if(index%3===0){
-      b.add(geo('dome',function(){return new THREE.SphereGeometry(1,24,12,0,PI*2,0,PI/2);}), 'glaze',0,h+.8,0,w*.36,w*.29,w*.36);
-      b.add(cylinder(),'cream',0,h+.64,0,w*.38,.4,w*.38);b.add(ball(),'bronze',0,h+w*.29+1,0,.16,.30,.16);
+      b.add(cylinder(),'cream',0,h+.64,0,w*.38,.4,w*.38);
+      if(kit)kit.add('CopperDome',x,h+.81,z,turn,w*.36);
+      else{
+        b.add(geo('dome',function(){return new THREE.SphereGeometry(1,24,12,0,PI*2,0,PI/2);}), 'glaze',0,h+.8,0,w*.36,w*.29,w*.36);
+        b.add(ball(),'bronze',0,h+w*.29+1,0,.16,.30,.16);
+      }
     }else{b.box('plaster',-w*.17,h+1.45,-d*.15,w*.48,2.7,d*.58);b.box('cream',-w*.17,h+2.84,-d*.15,w*.52,.2,d*.62);}
     for(var t=-2;t<=2;t++)b.box('timber',t*w*.18,h-.6,d/2+.3,.13,.16,.72);
     b.flush();
@@ -193,8 +203,12 @@ function build(scene,obstacles,wallMeshes){
   tower.box('plaster',-5,6,-54,5,12,5);tower.box('tile',-5,10.7,-54,5.1,.55,5.1);tower.box('cream',-5,12,-54,5.8,.35,5.8);
   tower.add(cylinder(),'cream',-5,14,-54,2.4,3.6,2.4);
   for(var c=0;c<8;c++){var ang=c*PI/4;tower.box('shadow',-5+Math.sin(ang)*2.23,14,-54+Math.cos(ang)*2.23,.9,2,.15,ang);tower.add(cylinder(),'stone',-5+Math.sin(ang+.21)*2.30,14,-54+Math.cos(ang+.21)*2.30,.14,3.4,.14);}
-  tower.add(geo('dome',function(){return new THREE.SphereGeometry(1,24,12,0,PI*2,0,PI/2);}), 'glaze',-5,15.8,-54,2.6,2.5,2.6);
-  tower.add(cylinder(),'bronze',-5,18.5,-54,.08,1.4,.08);tower.add(ball(),'bronze',-5,19.1,-54,.24,.30,.24);tower.flush();
+  if(kit)kit.add('CopperDome',-5,15.78,-54,0,2.62);
+  else{
+    tower.add(geo('dome',function(){return new THREE.SphereGeometry(1,24,12,0,PI*2,0,PI/2);}), 'glaze',-5,15.8,-54,2.6,2.5,2.6);
+    tower.add(cylinder(),'bronze',-5,18.5,-54,.08,1.4,.08);tower.add(ball(),'bronze',-5,19.1,-54,.24,.30,.24);
+  }
+  tower.flush();
   // 主沙地只有 150m 宽；补城外沙丘地基，俯视时不再从台地间看到天空漏底。
   var terrainGeo=new THREE.RingGeometry(72,230,96,8),terrainPos=terrainGeo.attributes.position;
   for(var ti=0;ti<terrainPos.count;ti++){var tx=terrainPos.getX(ti),tz=terrainPos.getY(ti),rr=Math.sqrt(tx*tx+tz*tz);terrainPos.setZ(ti,-.18+(rr-72)/158*(Math.sin(tx*.035)+Math.cos(tz*.03))*2);}
@@ -212,6 +226,33 @@ function build(scene,obstacles,wallMeshes){
   // 后续区域由下方工厂生成，全部使用同一组材质与基础几何。
   buildMarkets();buildOasis();buildProps();buildPlanting();
   var signal=buildOutpostMachinery();
+  if(kit){
+    FishScenery.skyline(kit,77);
+    for(var i=0;i<9;i++){
+      var a=.62+i*.625,rr=2.79+.34*Math.cos(11*a);
+      kit.add('LotusPad',-28+rr*Math.sin(a),.054,28+rr*Math.cos(a),a,1+.17*(i%3));
+    }
+    for(var cx of [-17,17])for(var side of [-1,1]){
+      kit.add('SpiceLoft',cx+side*4.29,2.05,6,-side*PI/2);
+      kit.add('WallGarden',cx+side*4.32,2.65,.91,-side*PI/2,1.09);
+    }
+    for(var sign of [-1,1]){
+      for(var xx of [-8.27,-4.27,4.27,8.27])kit.add('WallGarden',xx,2.78,sign*9.038,sign===1?0:PI,.78);
+      for(var zz of [-5.37,5.37])kit.add('StarWindow',sign*11.04,1.863,zz,sign*PI/2,.89);
+    }
+    for(var side of [-1,1]){
+      for(var sign of [-1,1]){
+        var x=side*17,z=6+sign*3.2;
+        kit.add('CaravanLights',x,3.57,z+sign*.09,0,.796,.62,.72);
+        kit.add('WatchSpire',side*45.69,5.762,sign*31.5,0,1.34);
+        kit.add('WatchSpire',side*21,5.762,sign*45.7,0,1.1);
+        kit.add(side<0?'AzurePennant':'AmberPennant',side*21,5.04,sign*45.07,sign>0?PI:0,.84);
+      }
+      kit.add('CaravanLights',0,5.08,side*9.18,0,.42,.65,.84);
+    }
+    kit.flush();
+    FishScenery.contacts(root,obstacles,96,.033);
+  }
   var parts=0,triangles=0,batches=0;
   root.traverse(function(o){parts+=o.userData.modelParts||0;triangles+=o.userData.triangles||0;if(o.isMesh)batches++;});
   root.userData.detailStats={parts:parts,triangles:triangles,batches:batches,solidColliders:solidCount};
@@ -223,17 +264,20 @@ function build(scene,obstacles,wallMeshes){
     var lensMaterial=new THREE.MeshStandardMaterial({color:0xffe5ad,emissive:0x2faaa6,emissiveIntensity:.8,roughness:.35});
     [-8.5,8.5].forEach(function(z){
       // Rest the feet on the solid coping. The walking surface inside the arch stays clear.
-      [-1,1].forEach(function(s){
-        b.box('bronze',s*1.65,6.57,z,.64,.20,.95);
-        b.beam('iron',v(s*1.65,6.65,z),v(s*.68,8.35,z),.12);
-        collider(s*1.65,6.57,z,.64,.20,.95,'航标/基脚');
-      });
-      b.add(cylinder(),'glaze',0,7.35,z,.61,1.52,.61);
-      b.add(cylinder(),'bronze',0,8.14,z,1.1,.20,1.1);
-      b.add(cylinder(),'bronze',0,9.55,z,.99,.16,.99);
-      for(var i=0;i<6;i++){var a=i*PI/3;b.add(cylinder(),'iron',Math.cos(a)*.76,8.86,z+Math.sin(a)*.76,.065,1.43,.065);}
-      b.add(geo('signal-cap',function(){return new THREE.ConeGeometry(1,1,8);}), 'glaze',0,10.08,z,1.14,1.0,1.14);
-      b.add(ball(),'bronze',0,10.64,z,.12,.20,.12);
+      if(kit)kit.add('Lighthouse',0,0,z);
+      for(var side of [-1,1])collider(side*1.65,6.57,z,.64,.20,.95,'航标/基脚');
+      if(!kit){
+        [-1,1].forEach(function(s){
+          b.box('bronze',s*1.65,6.57,z,.64,.20,.95);
+          b.beam('iron',v(s*1.65,6.65,z),v(s*.68,8.35,z),.12);
+        });
+        b.add(cylinder(),'glaze',0,7.35,z,.61,1.52,.61);
+        b.add(cylinder(),'bronze',0,8.14,z,1.1,.20,1.1);
+        b.add(cylinder(),'bronze',0,9.55,z,.99,.16,.99);
+        for(var i=0;i<6;i++){var a=i*PI/3;b.add(cylinder(),'iron',Math.cos(a)*.76,8.86,z+Math.sin(a)*.76,.065,1.43,.065);}
+        b.add(geo('signal-cap',function(){return new THREE.ConeGeometry(1,1,8);}), 'glaze',0,10.08,z,1.14,1.0,1.14);
+        b.add(ball(),'bronze',0,10.64,z,.12,.20,.12);
+      }
       var lens=new THREE.Mesh(geo('beacon-lens',function(){return new THREE.CylinderGeometry(.48,.59,1.08,8);}),lensMaterial);
       lens.position.set(0,8.86,z);b.root.add(lens);wallMeshes.push(lens);
       collider(0,8.58,z,1.55,4.06,1.55,'门楼/航标灯');
@@ -296,15 +340,20 @@ function build(scene,obstacles,wallMeshes){
       });
       [-1,1].forEach(function(s){
         var tx=cx+s*3.6,tz=6;
-        b.box('timber',tx,.52,tz,1.45,.94,3.1);b.box('timber',tx,1.03,tz,1.65,.12,3.3);
-        for(var k=-3;k<=3;k++)b.box('cream',tx-s*.74,.52,tz+k*.41,.035,.67,.055);
+        if(kit)kit.add('TeaStall',tx,0,tz);
+        else{
+          b.box('timber',tx,.52,tz,1.45,.94,3.1);b.box('timber',tx,1.03,tz,1.65,.12,3.3);
+          for(var k=-3;k<=3;k++)b.box('cream',tx-s*.74,.52,tz+k*.41,.035,.67,.055);
+        }
         collider(tx,.55,tz,1.65,1.1,3.3,'市集/木柜');
         if(!index){
           for(var j=0;j<5;j++){var sc=.38+(j%3)*.09;pot(b,tx+(j%2)*.25,1.09,tz-1.15+j*.55,sc,j%2?'glaze':'terra');}
         }else{
           // Domed spice baskets, copper rims and fruit replace identical rows of pots on this stall.
           for(var j=-1;j<=1;j++){
-            var bz=tz+j*.92;b.add(geo('spice-basket',function(){return new THREE.CylinderGeometry(.42,.29,.21,12);}), 'rope',tx,1.19,bz);
+            var bz=tz+j*.92;
+            if(kit&&j!==0){kit.add('SpicePyramid',tx,1.092,bz,j+tx,.96);continue;}
+            b.add(geo('spice-basket',function(){return new THREE.CylinderGeometry(.42,.29,.21,12);}), 'rope',tx,1.19,bz);
             b.add(ring(),'bronze',tx,1.30,bz,.40,.40,.40,PI/2);
             b.add(ball(),j===0?'fruit':j<0?'terra':'dry',tx,1.31,bz,.37,.15,.37);
             for(var k=0;k<7;k++)b.add(ball(),j<0?'terra':'fruit',tx+Math.cos(k*.9)*.22,1.42,bz+Math.sin(k*.9)*.22,.067,.065,.067);
@@ -334,12 +383,15 @@ function build(scene,obstacles,wallMeshes){
   }
   function buildOasis() {
     var b=area('绿洲/雕花叠水喷泉'),cx=-28,cz=28;
-    var pedestal=lathe('fountain-base',[[0,0],[.64,0],[.70,.14],[.70,.25],[.48,.32],[.32,.56],[.26,1.1],[.40,1.26],[0,1.26]]);
-    b.add(pedestal,'cream',cx,.28,cz);
-    var bowl=lathe('fountain-bowl',[[.30,1.12],[.65,1.21],[1.05,1.40],[1.13,1.56],[1.10,1.65],[.97,1.65],[.92,1.49],[.54,1.34],[.30,1.29]]);
-    b.add(bowl,'glaze',cx,.28,cz);
-    b.add(cylinder(),'bronze',cx,1.95,cz,.16,.75,.16);b.add(ball(),'bronze',cx,2.4,cz,.24,.34,.24);
-    b.add(ring(),'bronze',cx,1.93,cz,1.09,1.09,1.09,PI/2);
+    if(kit)kit.add('LotusFountain',cx,0,cz);
+    else{
+      var pedestal=lathe('fountain-base',[[0,0],[.64,0],[.70,.14],[.70,.25],[.48,.32],[.32,.56],[.26,1.1],[.40,1.26],[0,1.26]]);
+      b.add(pedestal,'cream',cx,.28,cz);
+      var bowl=lathe('fountain-bowl',[[.30,1.12],[.65,1.21],[1.05,1.40],[1.13,1.56],[1.10,1.65],[.97,1.65],[.92,1.49],[.54,1.34],[.30,1.29]]);
+      b.add(bowl,'glaze',cx,.28,cz);
+      b.add(cylinder(),'bronze',cx,1.95,cz,.16,.75,.16);b.add(ball(),'bronze',cx,2.4,cz,.24,.34,.24);
+      b.add(ring(),'bronze',cx,1.93,cz,1.09,1.09,1.09,PI/2);
+    }
     collider(cx,.85,cz,1.4,1.7,1.4,'喷泉/底座');collider(cx,1.8,cz,2.2,.36,2.2,'喷泉/水盘');collider(cx,2.2,cz,.48,.7,.48,'喷泉/喷头');
     var basin=new THREE.Mesh(new THREE.CircleGeometry(.98,48),FishArt.material('water'));basin.rotation.x=-PI/2;basin.position.set(cx,1.88,cz);b.root.add(basin);
     // 四条弧形水流 + 共用一个动态点缓冲；不创建逐粒子材质或计时器。
@@ -359,7 +411,9 @@ function build(scene,obstacles,wallMeshes){
   function buildProps() {
     var b=area('陈设/陶罐与货运');
     [[-8,11.5],[8,11.5],[-23.7,14],[23.7,14],[-35,36],[32,36]].forEach(function(p,i){
-      pot(b,p[0],.02,p[1],1.25,i%2?'glaze':'terra');collider(p[0],.72,p[1],1.18,1.44,1.18,'陶罐/大罐');
+      if(kit)kit.add('WaterAmphora',p[0],.02,p[1],i*.97,1.25);
+      else pot(b,p[0],.02,p[1],1.25,i%2?'glaze':'terra');
+      collider(p[0],.72,p[1],1.18,1.44,1.18,'陶罐/大罐');
       pot(b,p[0]+1.15,.02,p[1]+.25,.8,'terra');collider(p[0]+1.15,.47,p[1]+.25,.76,.94,.76,'陶罐/小罐');
       b.add(ring(),'rope',p[0]-.12,.12,p[1]+1.0,.4,.4,.4,PI/2);
     });

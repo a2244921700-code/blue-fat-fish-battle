@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const OUT=path.join(__dirname,'weapon-loot-results');fs.mkdirSync(OUT,{recursive:true});
+const OUT=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'weapon-loot-results');fs.mkdirSync(OUT,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'}),report={checks:[],errors:[]};
  function check(name,result){report.checks.push({name,result});assert(result.ok,name+' '+JSON.stringify(result));console.log('PASS | '+name);}

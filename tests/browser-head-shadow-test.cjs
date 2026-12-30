@@ -11,7 +11,7 @@ const out=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'head-shadow-results
   report.poses=await page.evaluate(()=>{
    const rows=[],angle=(a,b)=>a.clone().normalize().angleTo(b.clone().normalize()),bones=['Chest','Neck'];
    const delta=(a,b)=>b.clone().normalize().invert().multiply(a.clone().normalize());
-   for(const character of ['deepseek','claude_fake','claude_true']){
+   for(const character of ['deepseek','claude_fake','claude_true','gpt']){
     const row={character,frameRates:[],frozenTime:0,neutral:0,transitions:0,repeatAim:0,corpse:0,reset:0};
     for(const fps of [30,60,144])for(const pitch of [-.7,.65])for(const speed of [0,2.4]){
      const a=FishCharacters.create({character,weapon:'rifle'}),b=FishCharacters.create({character,weapon:'rifle'}),state={grounded:true,speed,forward:1};
@@ -61,7 +61,7 @@ const out=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'head-shadow-results
   const r=report.render;check('实际第一人称重复同步后头部和头盔影子保持稳定',r.stablePixels<20&&r.headDrift<.0001&&r.helmetDrift<.0001,r);
   check('完整人物继续向地面投影，隐藏身体颜色/深度且绘制后恢复材质',r.shadowPixels>300&&r.hiddenBody&&r.materialsRestored,r);
   check('鼠标方向变化只带动同量世界转向，转回后无残留',Math.abs(r.yawResponse-.6)<.0001&&r.yawReturn<.0001,r);
-  await page.screenshot({path:path.join(out,'first-person-shadow.webp'),type:'webp',quality:88});
+  await page.screenshot({path:path.join(out,'first-person-shadow.jpg'),type:'jpeg',quality:88});
   check('无脚本或着色器错误',report.errors.length===0,report.errors);
   console.log(report.checks.length+' head/shadow checks passed');
  }finally{fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));await browser.close();}

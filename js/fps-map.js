@@ -245,8 +245,8 @@
     var T=root.THREE;
     var inn=map.buildings.find(function(o){return o.name==='A 门内旅馆';});
     var fort=map.buildings.find(function(o){return o.name==='西侧城堡';});
-    shopAwning(b,inn.min.x+7,5.35,inn.max.z+.05,5.85,0xb05238);
-    shopAwning(b,inn.max.x-8,5.35,inn.max.z+.05,5.85,0x357876);
+    shopAwning(b,inn.min.x+7,6.28,inn.max.z+.05,5.85,0xb05238);
+    shopAwning(b,inn.max.x-8,6.28,inn.max.z+.05,5.85,0x357876);
     // A: a pair of open, louvred wind towers on the inn, clear of the existing central dome.
     [-1,1].forEach(function(side){
       var x=inn.x+side*11,z=inn.z-6,base=inn.max.y+.04,h=side<0?8.6:6.2;
@@ -292,6 +292,10 @@
       var wall=map.solids.find(function(s){return s.name===name;});
       for(var face of [-1,1]){
         var z=wall.z+face*(wall.d/2+.036),turn=face>0?0:Math.PI;
+        if(b.kit){
+          b.kit.add(index?'DuskEmblem':'DawnEmblem',wall.x,1.301,z,turn,(wall.w-.34)/7.5,1.15,.88);
+          continue;
+        }
         b.add(primitive('panel'),index?'tide-mosaic':'sun-mosaic',wall.x,1.45,z,wall.w-.68,1.02,1,0,turn);
         for(var edge of [-1,1]){
           b.box('cream',wall.x,1.45+edge*.57,z,wall.w-.48,.11,.12);
@@ -312,6 +316,7 @@
       for(var k=0;k<3;k++){var a=2*Math.PI*k/3;b.beam('terra',new T.Vector3(vx,2.53,1.56),new T.Vector3(vx+Math.cos(a)*.35,2.53+Math.sin(a)*.35,1.56),.035);}
     }
     var gate=map.arches.find(function(a){return a.name==='中门';});
+    if(!b.kit)
     for(var side of [-1,1])for(var face of [-1,1]){
       var gx=gate.x+side*7.28,gz=gate.z+face*.66,gy=4.3;
       b.add(primitive('cylinder'),'teal',gx,gy,gz,1.02,.12,1.02,Math.PI/2);
@@ -329,9 +334,49 @@
       }
     });
   }
+  // 根据门洞局部坐标装配，不改变任何可通行区域或门叶铰链。
+  function decorateDistricts(kit,map){
+    map.arches.forEach(function(g){
+      var turn=g.turn||0,sin=Math.sin(turn),cos=Math.cos(turn),top=g.y+g.h+.28;
+      function at(name,x,y,z,angle,sx,sy,sz){
+        kit.add(name,g.x+cos*x+sin*z,y,g.z-sin*x+cos*z,turn+angle,sx,sy,sz);
+      }
+      var sx=(g.opening/2+.37)/4.37;
+      var sy=Math.max(1,(g.opening/2*g.rise+.37)/2.85);
+      if(g.h>=6)at('GateCrown',0,top,0,0,g.w>12?1.125:.97,1,1);
+      for(var face of [-1,1]){
+        var yaw=face>0?0:Math.PI;
+        if(g.h>=6)at('RoyalArchivolt',0,g.y+g.spring,.758*face,yaw,sx,sy,1);
+        if(g.w>12){
+          for(var side of [-1,1])at(face>0?'AmberPennant':'AzurePennant',7.44*side,top-.61,face*.736,yaw,1.23);
+          at('WatchSpire',face*9.5,top,0,0,1.03);
+        }
+      }
+    });
+    // 跨街灯串两端固定在对面的建筑上；高挂，避让角色视线。
+    [[0,7.52,59.85,44.29],[0,9.2,69,44],[.5,8.25,-63,65],[59.22,6.12,17,14.71],
+     [59.22,6.13,22,14.71],[-54,7.05,21,12]].forEach(function(a,i){
+      kit.add('CaravanLights',a[0],a[1],a[2],0,a[3]/12,i<3?1.95:1,1);
+    });
+    [[-41,59,10.3],[67,61,9.32],[-40,-62,10.32],[48,-61,11.32],
+     [-70,-46,11.32],[49,-20,11.32]].forEach(function(p,i){
+      kit.add('WatchSpire',p[0],p[2],p[1],i*.46,1.34+(i%2)*.325);
+    });
+    // 视觉引导集中于现有的街道和广场。拼花仅露出地面约一厘米。
+    [[0,59.14,3.18],[0,-61,3.36],[-5,2.4,3.23],[38,48.75,3.91]].forEach(function(p){
+      kit.add('SunTile',p[0],.044,p[1],Math.PI/8,p[2],.65,p[2]);
+    });
+    for(var i=0;i<7;i++)kit.add('TunnelRib',-22.823-i*3.447,0,1.013);
+    for(var z of [-4,4,12,20])kit.add('WallGarden',66.475,5.12,z,-Math.PI/2,1.48);
+    for(var p of [[-32,42,0,10],[-21,42,0,10],[-39,42,0,10],[22,29,0,11.1],[36,29,0,11.1],[48,29,0,11.1]]){
+      kit.add('WallGarden',p[0],p[3],p[1]+.021,p[2],1.26);
+    }
+    FishScenery.skyline(kit,122);
+  }
   function* buildSteps(scene,obstacles,wallMeshes,map){
     var T=root.THREE,group=new T.Group();group.name='FPS/沙海双城';scene.add(group);
     var b=new Batch(group,wallMeshes);
+    if(root.FishScenery&&root.FishScenery.has('GateCrown'))b.kit=FishScenery.batch(group,40,wallMeshes);
     var groundGeo=new T.PlaneGeometry(250,250),guv=groundGeo.attributes.uv;
     for(var u=0;u<guv.count;u++)guv.setXY(u,guv.getX(u)*45,guv.getY(u)*45);
     var groundMat=material('sand').clone();groundMat.vertexColors=false;groundMat.userData.artShared=false;
@@ -350,12 +395,32 @@
     for(var bi=0;bi<map.buildings.length;bi++){b.offsetY=map.buildings[bi].min.y;root.FishFpsDetail.building(b,map.buildings[bi],map);b.offsetY=0;if(bi%6===5)yield {progress:30+bi*.5,label:'制作立体窗框、木阳台与屋顶轮廓'};}
     map.arches.forEach(function(a){archArt(b,a);});
     map.gates.forEach(function(leaf){root.FishFpsDetail.gate(b,leaf,gateTop,gatePoint);});
-    map.crates.forEach(function(c){crateDetails(b,c);});
+    // 实体掩体与玩法碰撞同时创建。资源包不可用时也给每一处阻挡生成可见替代件。
+    map.landmarks.forEach(function(p){
+      var s=p.base;
+      if(b.kit)b.kit.add(p.type+p.style,s.x,s.min.y,s.z,p.turn);
+      else [s,p.upper].forEach(function(q){if(q)b.box(p.type==='Kiosk'?'wood':'stone',q.x,q.y,q.z,q.w,q.h,q.d);});
+    });
+    map.crates.forEach(function(c){
+      if(b.kit)b.kit.add('CargoChest',c.x,c.y,c.z,0,c.w,c.h,c.d);
+      else crateDetails(b,c);
+    });
     b.flush();yield {progress:46,label:'连接长街、中门、商旅通道与侧巷'};
     var pavingRects=map.surfaces.filter(function(s){return s.y===0&&s.kind!=='ramp';}).map(function(s){return [s.x0,s.z0,s.x1,s.z1];});
     paving(b,pavingRects);root.FishFpsDetail.street(b,map);districtLandmarks(b,map);
     b.flush();yield {progress:62,label:'布置织物棚、灯笼、货车、陶器与城外天际线'};
-    map.palms.forEach(function(p){var tree=root.FishArt.palm(p.x,p.z,false);group.add(tree);wallMeshes.push(tree.userData.trunk,tree.userData.leaves);});
+    if(b.kit){
+      map.palms.forEach(function(p,i){b.kit.add('DatePalm',p.x,0,p.z,i*1.37,1.11+i%3*.06);});
+      decorateDistricts(b.kit,map);
+      b.partsCount+=b.kit.flush();
+      FishScenery.contacts(group,obstacles,158,.038);
+      var pools=[];
+      for(var lx of [-34,-26,-18]){
+        if(lx!==-18)pools.push([lx,2.66,1.038,3.69,1.88]);
+        pools.push([lx,.052,2.78,4.5,3.27,-Math.PI/2]);
+      }
+      FishScenery.glows(group,pools);
+    }else map.palms.forEach(function(p){var tree=root.FishArt.palm(p.x,p.z,false);group.add(tree);wallMeshes.push(tree.userData.trunk,tree.userData.leaves);});
     // Light, distant cloud clusters add a skyline without expensive transparent
     // layers or per-frame animation. They are neither colliders nor ray targets.
     var cloudGeo=cache.cloudGeo||(cache.cloudGeo=shared(new T.SphereGeometry(1,16,10)));

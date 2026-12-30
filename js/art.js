@@ -262,6 +262,7 @@ function build(scene, obstacles, poolWater) {
   // 百叶窗、窗台与嵌墙灯。只用几种实例化材质。
   [-1,1].forEach(function (side) {
     [-6.2,6.2].forEach(function (x) {
+      if(window.FishScenery&&FishScenery.has('OrchardBay'))return;
       var z=side*9.02;
       b.box('dark',x,1.95,z,1.5,1.6,.06);
       b.box('trim',x,1.10,z,1.85,.16,.3);

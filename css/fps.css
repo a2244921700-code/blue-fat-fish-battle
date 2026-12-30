@@ -28,6 +28,17 @@
 #pvp-status{display:none;position:fixed;top:134px;left:50%;transform:translateX(-50%);font-size:11px;letter-spacing:.5px;color:#d9d9d0;background:rgba(20,29,39,.72);padding:6px 12px;border-radius:3px;white-space:nowrap}
 .pvp-mode #pvp-status{display:block}
 #tip-bar{transition:opacity .45s ease}.combat-tips-read #tip-bar{opacity:0;pointer-events:none}
+body:not(.pvp-mode):not(.story-mode) #tip-bar{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 15px;
+  width:max-content;max-width:calc(100vw - 590px);padding:8px 13px;
+  border:1px solid #cbeae327;border-radius:5px;background:#102633e6;
+  color:#e3eceb;letter-spacing:0;font-size:12px;line-height:1.45;pointer-events:none
+}
+#tip-bar span{white-space:nowrap}
+body:not(.pvp-mode) #tip-bar kbd{font:600 11px Consolas,monospace;color:#ffe6b0;border:1px solid #acbdb95c;padding:1px 4px;border-radius:3px}
+.pvp-mode #tip-bar span{display:none}
+@media(max-width:1150px){body:not(.pvp-mode):not(.story-mode) #tip-bar{max-width:40vw;left:44%;column-gap:10px}}
+
 .pvp-mode #fallback-hint{top:auto;bottom:50px;font-size:11px}
 #pvp-radar-key{display:none;position:fixed;bottom:7px;left:26px;width:210px;text-align:center;font-size:10px;color:#e8edf0;text-shadow:0 1px 3px #172635}
 .pvp-mode #pvp-radar-key{display:block}
@@ -44,6 +55,19 @@
 #endless-wave strong{font-size:13px}#endless-wave-count{font-size:12px;font-variant-numeric:tabular-nums;color:var(--wave-ink)}
 .wave-track{height:3px;background:#a2beba30;margin-top:8px;overflow:hidden}.wave-track i{display:block;width:100%;height:100%;background:var(--wave-ink);transform-origin:left;transition:transform .12s linear}
 #endless-wave-action{display:block;margin-top:7px;font-size:10px;color:#c2d3cf}#endless-wave-action[hidden]{display:none}
+#tide-task[hidden]{display:none!important}
+body:has(#endless-wave:not([hidden])):not(.pvp-mode):not(.story-mode) #achievement-pop{top:min(338px,56vh);right:26px}
+#tide-task{margin:10px -1px 0;padding:10px 1px 0;border-top:1px solid #91bbc64a;width:224px;--tide:#75f1d8}
+#tide-task[data-kind="1"]{--tide:#ffc574}
+#tide-task>div{display:flex;align-items:center;gap:7px}
+#tide-task #tide-purpose{font-size:13px;color:var(--tide);font-variant-numeric:tabular-nums}
+#tide-charge{margin-left:auto;color:#8efce7;font:bold 12px Consolas,monospace;letter-spacing:2px}
+#tide-rule{margin:6px 0;color:#e0e8e6;font-size:12px;line-height:1.55}
+#tide-task .tide-meter{height:3px;background:#415967;border-radius:3px;overflow:hidden}
+#tide-fill{display:block;width:100%;height:100%;background:var(--tide);transform-origin:left}
+#tide-task .tide-ability{font-size:12px;margin:9px 0 0;color:#b9cdcf}
+#tide-task[data-ready="1"] .tide-ability{color:#85f4df}
+#tide-action{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums}
 .story-alert[data-seen=no]{filter:saturate(.4)}
 .pvp-mode #score-wrap,.pvp-mode #armor-wrap,.pvp-mode #wave-wrap,.pvp-mode #combo-wrap,.pvp-mode #env-title,.pvp-mode #btn-tch-skill{display:none!important}
 .pvp-mode #tip-bar{font-size:0}

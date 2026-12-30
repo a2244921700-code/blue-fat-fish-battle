@@ -8,16 +8,59 @@ function advance(t,b,to,dt){t.clock+=dt;b.brain.jumpCooldown=Math.max(0,b.brain.
 test('地图尺寸、作者定义的布局与确定性重建',()=>{assert.equal(map.version,2);assert.equal(map.half,76);assert.deepEqual(createLayout(),map);assert(map.surfaces.some(s=>s.y===5.4));});
 test('两侧全部 54 个候选部署点站立空间完整',()=>{for(const sign of [-1,1])for(let row=0;row<3;row++)for(const x of [0,-1,1,-2,2,-3,3,-4,4])assert(nav.clear(x*2.7,(map.spawnZ-row*2.1)*sign,0));});
 test('两端部署没有直接贯通枪线',()=>{for(const x of [-10.8,0,10.8])assert(map.solids.some(o=>segmentBox({x,y:1.7,z:69},{x,y:1.7,z:-69},o)));});
+test('新街区双向路线、路口和实体掩体相符',()=>{
+ assert.equal(map.routes.red.length,7);assert.equal(map.routes.blue.length,map.routes.red.length);
+ assert.equal(map.landmarks.length,28);
+ for(const {base:s} of map.landmarks)for(const other of map.solids){
+  if(other===s)continue;
+  assert(!['x','y','z'].every(k=>Math.min(s.max[k],other.max[k])-Math.max(s.min[k],other.min[k])>.001),s.name+' 与 '+other.name+' 交叠');
+ }
+ // 两条短接线需要实际经过新台阶，不能兜回旧路。
+ for(const [from,to,via] of [[{x:10,z:25,y:3.2},{x:30,z:37,y:1.8},'南回廊石阶'],[{x:1,z:-32,y:0},{x:29,z:-32,y:0},'香料台西石阶']]){
+  const s=map.surfaces.find(s=>s.name===via);
+  for(const [a,b] of [[from,to],[to,from]]){
+   const path=[a,...nav.route(a,b)];
+   // A* 会将连续可走的台阶压缩成一条线段，按半米间距复核整段。
+   const hit=path.some((p,i)=>{
+    if(i===0)return false;
+    const prev=path[i-1],count=Math.ceil(Math.hypot(p.x-prev.x,p.z-prev.z)*2);
+    for(let j=1;j<=count;j++){
+     const x=prev.x+(p.x-prev.x)*j/count,z=prev.z+(p.z-prev.z)*j/count;
+     if(x>s.x0&&x<s.x1&&z>s.z0&&z<s.z1)return true;
+    }
+    return false;
+   });
+   assert(hit,via+' 路径未经过接线');
+  }
+ }
+});
 test('每个战术区都能从两端部署位到达',()=>{for(const z of map.zones)for(const sign of [-1,1]){const p=nav.route({x:0,y:0,z:69*sign},z);assert(p.length,z.short);assert(Math.hypot(p.at(-1).x-z.x,p.at(-1).z-z.z)<.1);}});
+test('从两方出生区沿正向和反向边均可到达所有导航节点',()=>{
+ const reverse=nav.nodes.map(()=>[]),forward=nav.nodes.map((_,i)=>nav.neighbors(i).concat(nav.jumpLinks[i]||[]).map(e=>e.index));
+ forward.forEach((edges,i)=>edges.forEach(j=>reverse[j].push(i)));
+ for(const edges of [forward,reverse]){
+  const queue=[nav.index({x:0,z:69,y:0})],seen=new Set(queue);
+  for(const i of queue)for(const to of edges[i])if(!seen.has(to)){queue.push(to);seen.add(to);}
+  assert.equal(seen.size,nav.nodes.length,'存在无法进入或无法返回的导航区域');
+ }
+});
 test('小道桥面与桥下、B 洞上下层保留独立节点',()=>{for(const [x,z] of [[20,-14],[-45,5]]){assert.equal(nav.heightAt(x,z,0),0);assert.equal(nav.heightAt(x,z,3.2),3.2);assert.notEqual(nav.index({x,y:0,z}),nav.index({x,y:3.2,z}));assert(!nav.line({x,y:0,z},{x,y:3.2,z}));}assert(nav.stats.layers>300);});
-test('五条分路在 30 / 60 / 144 FPS 均可实际双向走完',()=>{
- for(const fps of [30,60,144])for(const team of ['red','blue'])for(let slot=0;slot<5;slot++){
+test('所有分路在 30 / 60 / 144 FPS 均可实际双向走完',()=>{
+ for(const fps of [30,60,144])for(const team of ['red','blue'])for(let slot=0;slot<map.routes[team].length;slot++){
   const t=new Tactics(options),b=actor(t,team,slot,{x:0,y:0,z:team==='red'?69:-69}),last=map.routes[team][slot].length-2;let done=false;
   for(let i=0;i<fps*140;i++){t.step([b],1/fps);assert(Number.isFinite(b.position.y));if(b.brain.routeDirection===-1&&b.brain.routeStep===last){done=true;break;}}
   assert(done,JSON.stringify({fps,team,slot,position:b.position,step:b.brain.routeStep}));
  }
 });
 test('八条跳跃连接全部通过同一真实重力与碰撞模拟',()=>{assert.equal(nav.stats.jumpLinks,8);assert.equal(nav.stats.rejectedJumpLinks,0);for(const j of Object.values(nav.jumpLinks).flat())assert(Motion.plan(j.from,j.to,map.solids,{}),j.name);});
+test('暂时不能跳时先到跳台边缘，恢复后接着过箱',()=>{
+ const t=new Tactics(options),b=actor(t,'red',0,{x:-5,y:0,z:-3}),target={x:1.5,y:1.6,z:-3};
+ b.brain.avoidJumpsUntil=2;
+ for(let i=0;i<110;i++)advance(t,b,target,1/60);
+ assert(!b.brain.jump);assert(Math.abs(b.position.x+2)<.52);assert.equal(t.nav.stats.failed,0);
+ let done=false;for(let i=0;i<270;i++)if(advance(t,b,target,1/60)){done=true;break;}
+ assert(done);assert.equal(t.stats.landings,1);
+});
 test('AI 从中路连续跳上箱体和小道，不穿过高度差',()=>{
  for(const fps of [30,60,144]){const t=new Tactics(options),b=actor(t,'blue',0,{x:0,y:0,z:-20});let done=false,maxStep=0;
   for(let i=0;i<fps*60;i++){const p={...b.position};done=advance(t,b,{x:11,y:3.2,z:6},1/fps);maxStep=Math.max(maxStep,Math.hypot(b.position.x-p.x,b.position.z-p.z));if(done)break;}

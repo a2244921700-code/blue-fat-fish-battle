@@ -1,6 +1,6 @@
-# 三角色运行资源与装备接入
+# 四角色运行资源与装备接入
 
-2026-11-08 · OpenAI Codex（基于 GPT-6）。素材库原文件未修改。旧规则以本次说明为准。
+2026-12-13 · OpenAI Codex（基于 GPT-6）。素材库原文件未修改。
 
 ## 来源与角色
 
@@ -11,48 +11,57 @@
 | `deepseek` | deepseek娘 / 红 | `鲸鱼娘/Project model&Animation/WhaleMaid_FPS_Rig_v005` | 46 / 9,978 | 22,220,300 |
 | `claude_fake` | 伪·Claude娘 / 红 | `伪·claude娘/Project model&Animation/PseudoClaude_FPS_Rig_v001` | 48 / 9,844 | 28,484,164 |
 | `claude_true` | 真·Claude娘 / 蓝 | `真·claude娘/Project model&Animation/TrueClaude_FPS_Rig_v001` | 48 / 9,677 | 27,807,436 |
+| `gpt` | GPT娘 / 蓝 | `GPT娘/Project model&Animation/GPTMaid_FPS_Rig_v001` | 65 / 9,989 | 27,786,712 |
 
 每人均有 91 个动作。保留各自的绑定、比例、轨道采样与根运动参考速度。伪·Claude 多出尾巴骨，真·Claude 多出 `Ribbon1_L` / `Ribbon2_L` 发带骨；真·Claude 的 `Ear_L` 驱动耳坠，不是鱼耳。
+
+GPT 娘保留独立的翅膀、尾巴、裙摆和流苏骨。`manifest.js` 按各自骨架保存 `upperBody`，分层时翅膀和流苏随上身，尾巴和裙摆随下身。第一人称只显示 `Mesh_Arms`。
 
 源 SHA256：
 
 - deepseek：`54bb8366abece07ee55f7dcb28386079474850d20dfe01d811b31a462978b29b`
 - claude_fake：`d32acf0d6a956a47e32c2757f3d927807d1167b1f5d8c4a83ce16b06260c8368`
 - claude_true：`0acbe07fae3d5727f8989a4fe831ef0b0afee00cd6b8ed5dfda5c689708cd17c`
+- gpt `25945f849b78ff93a1d1c7d1dbb1610da7d3dfc3f71391d52cef6c4811d9db76`
 
-## 无损提取与去重
+## 1K 贴图与动画去重
 
-`tools/build-character-assets.cjs` 提取静态蒙皮模型，动画时间与数值数组按内容哈希只存一次，仍为每个角色保存自己的轨道索引。模型保留网格、材质、原纹理、逆绑定矩阵、骨骼和 Socket；没有压图、减面或把别人的完整动画强套到新骨架。
+`tools/build-character-assets.cjs` 从各自 GLB 提取蒙皮模型，保留网格、逆绑定矩阵、骨骼和 Socket。动画时间与数值数组按内容哈希只存一次，每个角色保留自己的轨道索引。`tools/character-texture.cjs` 使用 FFmpeg 解码及编码 RGB8 PNG。颜色贴图在线性空间取平均后转回 sRGB，法线贴图按向量平均后归一化。四人共八张运行贴图均为 **1024 × 1024**，低于上限的贴图不会放大。浏览器无需 FFmpeg。
 
 `manifest.js` 的通用动作元数据来自 deepseek；不同角色的 `animationOverrides` 保留实际动作速度、事件和根运动信息。`characters.js` 为每个实例合并自己的元数据，已缓存的上半身剪辑也绑定正确的角色元数据。
 
 | 运行文件 | 字节数 |
 | --- | ---: |
-| `claude_fake-model.js` | 34,952,092 |
-| `claude_true-model.js` | 34,031,880 |
-| `deepseek-model.js` | 26,730,041 |
-| `manifest.js` | 84,117 |
-| `motion-data.js` | 5,498,221 |
+| `claude_fake-model.js` | 6,868,200 |
+| `claude_true-model.js` | 6,833,412 |
+| `deepseek-model.js` | 5,980,441 |
+| `gpt-model.js` | 6,648,336 |
+| `manifest.js` | 113,364 |
+| `motion-data.js` | 8,153,462 |
 
-三个角色运行资源合计 **101,296,351 字节（96.60 MiB）**。比此前双角色的 65,338,169 字节增加 **35,958,182 字节（34.29 MiB）**，主要是新人物自己的纹理与几何。动作浮点数组由重复展开的 **6,428,688** 字节合并为 **1,605,308** 字节，节省 **4,823,380** 字节；动作文件还包含索引结构，不能用数组池大小代替整个文件大小。
+原三人版共 101,296,351 字节（96.60 MiB），四人版共 **34,597,215 字节（32.99 MiB）**，节省 **63.61 MiB（65.85%）**。只统计上表模型、清单和动作文件。动作浮点数组由 10,138,068 字节合并为 2,444,264 字节，共用数据池节省 7,693,804 字节。
 
 HTTP 与 `file://` 共用同一份 JS 载荷，不另外复制整份 GLB、Blender 源工程、动画 GLB 或导出预览目录。Base64 比二进制约增加三分之一体积，是现有双击离线启动方案的封装开销，不是另存了一份模型。后续如统一为本地服务器或桌面容器，可再改用单份二进制 GLB。
 
-首次无尽加载 deepseek 与所选红方模型；首次 FPS 加载全部已开放角色，目前为 deepseek、伪·Claude、真·Claude，以支持 AI 在本阵营随机选角；剧情固定 deepseek。玩家仍使用仓库为当前阵营选择的角色。已加载的模型与共同动作池缓存复用，每个资源不重复请求；没有额外复制模型文件。每个活体与布娃娃有独立骨骼 / Mixer，共享只读几何、纹理和动画。
+首次无尽加载 deepseek 与所选红方模型；首次 FPS 加载全部已开放角色，目前为 deepseek、伪·Claude、真·Claude、GPT，以支持 AI 在本阵营随机选角；剧情固定 deepseek。玩家仍使用仓库为当前阵营选择的角色。已加载的模型与共同动作池缓存复用，每个资源不重复请求；没有额外复制模型文件。每个活体与布娃娃有独立骨骼 / Mixer，共享只读几何、纹理和动画。
 
-重建：`node tools/build-character-assets.cjs`，可传素材根目录参数。验证：`node tests/character-pack-test.cjs`，逐字节对照三份源 GLB 的 **38,766 条轨道**与 **60 个网格访问器**及蒙皮矩阵。
+本地重建使用 `node tools/build-character-assets.cjs [素材根目录] [输出目录]`，可省略两个路径，需在 PATH 或 `FFMPEG` 变量指定 FFmpeg。执行 `node tests/character-pack-test.cjs` 对照四份源 GLB 的 **56,511 条轨道**、**90 个网格访问器**和蒙皮矩阵，并核对贴图规格。`tests/browser-gpt-test.cjs` 在 Edge 中检查实机加载、装备、动作、死亡和复活。
 
-旧 v004 大文件仍位于 `D:\CodexWork\蓝色肥鱼开发备份\2026-11-01-双阵营角色与投雷\assets\characters\whalemaid-v004`；本次改动前代码备份为 `D:\CodexWork\蓝色肥鱼开发备份\2026-11-08-真Claude狙击枪与护目镜`。
+本次改动前的三人版五份运行文件位于 `D:\CodexWork\fish-gpt-20261213\original-runtime`。
+
+旧 v004 大文件仍位于 `D:\CodexWork\蓝色肥鱼开发备份\2026-11-01-双阵营角色与投雷\assets\characters\whalemaid-v004`；2026-11-08 代码备份为 `D:\CodexWork\蓝色肥鱼开发备份\2026-11-08-真Claude狙击枪与护目镜`。
 
 ## 阵营与装备
 
-- `js/equipment.js` 是统一角色配置。红方：deepseek / 伪·Claude / kimi / Qwen；蓝方：真·Claude / Grok / GPT / Gemini。三名已有模型角色开放，五名预告继续禁用。默认 `skins: {red:'deepseek', blue:'claude_true'}`。
-- 旧 `bff_loadout_v1` 优先保留合法已配装角色，旧蓝方伪·Claude回退为真·Claude，红方仍保留有效的 deepseek 或伪·Claude。`skin` 是红方 / 无尽兼容字段；无尽怪物仍为 deepseek，Boss 保留图片，剧情主人公不变。
+- `js/equipment.js` 是统一角色配置。红方：deepseek / 伪·Claude / kimi / Qwen；蓝方：真·Claude / Grok / GPT / Gemini。deepseek、伪·Claude、真·Claude 和 GPT 已开放，其余四名继续预告。默认 `skins: {red:'deepseek', blue:'claude_true'}`。
+- 旧 `bff_loadout_v1` 优先保留合法已配装角色，旧蓝方伪·Claude回退为真·Claude，红方仍保留有效的 deepseek 或伪·Claude。`skin` 是红方 / 无尽兼容字段；无尽怪物仍为 deepseek，剧情主人公不变。
 - 头盔和护目镜是**同一头部装备位**。仓库装备一件自动卸下另一件，存档归一化与运行时配装也拒绝同时佩戴。为兼容旧数据，序列化保留 `helmet` / `goggles` 两个字段，但不代表有两个槽；异常双装备旧数据以有效护目镜为准并清空头盔。
 - `bff_loadout_v1` 存储结构现为 `version:2`，`loadouts.red` / `loadouts.blue` 是各队武器与防具的唯一权威来源。`skins.red` / `skins.blue` 保留角色选择；顶层武器 / 防具字段只是当前出战阵营的兼容镜像。部署通过 `FishEquipment.forTeam()` 读取，仓库通过 `FishEquipment.equip()` 修改；不要直接改顶层镜像。旧通用装备复制到两队一次，后续各队独立保存。无尽固定取红方，剧情第一幕不带仓库装备。
-- 铁饭碗仍挂 `Head`。伪·Claude有原来的头型缩放补偿；真·Claude已检查现有挂点，盆沿不遮眼睛。专属三次爆头免疫只属于 deepseek / 伪·Claude，真·Claude按普通 85% 减伤处理。
-- 现有枪械、匕首、手雷继续挂 `Socket_Weapon` / `Socket_Melee` / `Socket_Throwable`。狙击枪复用该角色自己的 Rifle 动作，独立模型、枪口与弹药；所有枪械均可掉落与拾取。
-- 仓库真·Claude预览由实机模型渲染，不含头盔。仓库背景文件未修改。第一人称仅绘制双臂，完整角色阴影、其他视角与死亡布娃娃保留。
+- 铁饭碗仍挂 `Head`。伪·Claude有原来的头型缩放补偿；真·Claude已检查现有挂点，盆沿不遮眼睛。专属三次爆头免疫只属于 deepseek / 伪·Claude，真·Claude 和 GPT 娘按普通 85% 减伤处理。
+- GPT 娘的头盔按双角位置适配。护目镜复用 deepseek 的网格，在 `js/goggles.js` 单独调整了镜框尺寸和挂点。可享受常规减伤，侦察技能仍由真·Claude专享。
+- 白龙·战术弹挂使用独立 `chest` 槽。`tools/pack-chest.py` 提取一套 1,804 三角面的网格、一张 1024 贴图及四种体形的顶点调整与权重。`js/chest-rig.js` 按角色复用几何，绑定角色自身的 Spine 和 Chest 骨骼。第一人称双臂不挂胸部装备，完整模型负责投影，死亡时随布娃娃。
+- 现有枪械、匕首、手雷继续挂 `Socket_Weapon` / `Socket_Melee` / `Socket_Throwable`。狙击枪和轻机枪复用该角色自己的 Rifle 动作，独立模型、枪口与弹药；所有枪械均可掉落与拾取。
+- 仓库真·Claude 和 GPT 娘预览由实机模型渲染，不含头盔。仓库背景文件未修改。第一人称仅绘制双臂，完整角色阴影、其他视角与死亡布娃娃保留。
 
 ## 第一人称持握基准
 
@@ -84,11 +93,11 @@ HTTP 与 `file://` 共用同一份 JS 载荷，不另外复制整份 GLB、Blend
 
 护目镜头部减伤 20%，耐久 4，第四次仍保护，耗尽后失效并移除模型；身体伤害和没有部位判定的爆炸不消耗它。头部刀刃命中也传入对应受击信息。复活恢复装备耐久与外观。模型已接入用户提供的三种头型版本，见 [护目镜接入说明](../../equipment/GOGGLES_INTEGRATION.md)。
 
-对战中同时满足「存活、真·Claude、完好护目镜、手持狙击、右键开镜」才显示耐久旁技能 UI 并允许 V 激活。持续 **3 秒**，冷却 **60 秒**，从激活时开始；死亡 / 复活 / 换回合不刷新，整场新对局才重置。计时使用模拟时钟，游戏暂停时冻结。退出开镜、换装、死亡或装备损坏立即终止当前效果，冷却不返还。
+对战中，存活的真·Claude 娘佩戴完好护目镜时显示技能 UI，按 V 激活。持续 **3 秒**，冷却 **60 秒**，从激活时开始计算。退镜、换弹、拉栓、切换武器均保留效果。死亡或装备损坏会结束效果，死亡、复活和换回合不刷新冷却。计时使用模拟时钟，暂停时冻结。
 
 `js/recon-fx.js` 将本地敌方活体蒙皮绘入独立遮罩，再合成金色轮廓；不加入墙体深度，所以可穿墙显示。代理共享原网格 / 骨骼，保留原 `bindMode` 和世界变换，不能改成 detached 后重复应用世界变换。队友与尸体不进入遮罩，伤害射线和 AI 的遮挡判定完全独立。效果结束清除代理，卸载场景释放 RenderTarget 与材质。
 
-AI 使用相同角色、装备、狙击开镜资格与 3 秒 / 60 秒时长，在有效期间采样全场敌方位置，结束后只保留最多 6 秒的历史快照。信息不自动广播给队友，不允许向被墙遮挡的目标开枪。AI 的 `recon.readyAt` 保存在角色实体上，脑状态和复活重置不能清掉它。详细决策与装备随机规则见 [狙击与侦察 AI 说明](../../../FPS_狙击与侦察AI说明.md)。
+AI 使用相同的角色与装备资格与 3 秒 / 60 秒时长，在有效期间采样全场敌方位置，结束后只保留最多 6 秒的历史快照。信息不自动广播给队友，不允许向被墙遮挡的目标开枪。AI 的 `recon.readyAt` 保存在角色实体上，脑状态和复活重置不能清掉它。详细决策与装备随机规则见 [狙击与侦察 AI 说明](../../../FPS_狙击与侦察AI说明.md)。
 
 护目镜通过 `equipHeadgear()` → `FishGoggles.attach()` 绑定当前角色 `Head`，每种头型使用自己的原始适配数据。死亡时将完整护目镜转移到新尸体的 `Head` 局部空间；复活清理尸体并创建新的装备实例。缓存几何 / 材质共享，只销毁实例；镜片不参与深度写入或阴影。第一人称复用完整身体的 shadow-only 处理，不另挂到双臂。新增狙击专属动作时通过角色动作 profile 映射替换，保留现有开镜和伤害规则。
 

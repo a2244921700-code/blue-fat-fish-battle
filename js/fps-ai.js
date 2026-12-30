@@ -121,10 +121,11 @@ var LEVELS={easy:{react:.55,error:.055,speed:2.9},normal:{react:.34,error:.033,s
 var ROUTES=[[[0,24],[0,13],[0,3],[0,-13],[0,-26]], [[-28,24],[-28,10],[-28,-10],[-25,-25],[0,-30]], [[28,24],[28,10],[28,-10],[25,-25],[0,-30]]];
 function Tactics(opts){
   this.routes=opts.routes||ROUTES;
+  this.objectives=null;
   this.motion=Motion||root.FishBotMotion;this.motionOptions=this.motion.settings(Object.assign({limit:opts.limit||44},opts.motion));
   this.nav=opts.surfaces?new (HeightNav||root.FishHeightNavigation)(opts.obstacles,opts.limit||44,opts.cell||1,.46,this.motionOptions,opts.surfaces,opts.jumpAnchors):new Navigation(opts.obstacles,opts.limit||44,opts.cell||1,.46,this.motionOptions);this.obstacles=opts.obstacles;this.weapons=Object.assign({knife:{melee:true,range:.9,shootInterval:.6}},opts.weapons);
   this.level=LEVELS[opts.difficulty]||LEVELS.normal;this.random=opts.random||Math.random;this.clock=0;this.noises=[];this.contacts={red:{},blue:{}};
-  this.stats={shots:0,blockedShots:0,replans:0,hearings:0,jumps:0,landings:0,obstacleJumps:0,evadeJumps:0,rejectedJumps:0,grenades:0,pickups:0,sniperShots:0,reconUses:0,reconScans:0,sniperRepositions:0};this.fire=opts.fire||function(){return true;};this.grenade=opts.grenade||null;this.loot=opts.loot||null;this.danger=opts.danger||null;
+  this.stats={shots:0,blockedShots:0,replans:0,hearings:0,jumps:0,landings:0,obstacleJumps:0,evadeJumps:0,rejectedJumps:0,grenades:0,pickups:0,sniperShots:0,reconUses:0,reconMoves:0,reconScans:0,sniperRepositions:0};this.fire=opts.fire||function(){return true;};this.grenade=opts.grenade||null;this.loot=opts.loot||null;this.danger=opts.danger||null;
 }
 Tactics.prototype.actorEye=function(a){return {x:a.position.x,y:a.eyeY,z:a.position.z};};
 Tactics.prototype.feet=function(a){return {x:a.position.x,y:a.position.y-(a.brain?a.brain.baseY:(a.baseY||0)),z:a.position.z};};
@@ -156,7 +157,7 @@ Tactics.prototype.reset=function(actor,slot){
   var recon=actor.recon||(actor.recon={readyAt:0});recon.activeUntil=0;recon.contacts=[];recon.nextScan=0;
   actor.brain={yaw:actor.team==='red'?Math.PI:0,state:'advance',slot:slot,routeStep:0,routeDirection:1,scan:slot*.017,
     targetId:null,visibleId:null,memory:null,react:0,burst:0,shotWait:.4+this.random()*.4,reload:0,weapon:primary,
-    magazines:{rifle:rifle.magSize,sidearm:side.magSize},reserves:{rifle:rifle.magSize*(rifle.reserveMagMul||3),sidearm:side.magSize*4},
+    magazines:{rifle:rifle.magSize,sidearm:side.magSize},reserves:{rifle:rifle.magSize*((rifle.reserveMagMul||3)+Equipment.extraMags(actor.chest,actor.characterId,'primary')),sidearm:side.magSize*((side.reserveMagMul||4)+Equipment.extraMags(actor.chest,actor.characterId,'secondary'))},
     path:[],goal:null,repath:0,stuck:0,lastPos:copy(actor.position),cover:null,coverTimer:0,strafe:slot%2?1:-1,strafeTimer:0,
     aim:{x:actor.position.x,y:actor.eyeY,z:actor.position.z+(actor.team==='red'?-8:8)},heardAt:-Infinity,searchScan:0,shots:0,
     baseY:actor.baseY===undefined?1.4:actor.baseY,motion:{onGround:true,velY:0,velocity:{x:0,y:0,z:0}},jump:null,jumpCooldown:0,jumpRecovery:0,jumpWait:0,avoidJumpsUntil:0,lastHit:-Infinity,lastEvade:-Infinity,
@@ -217,6 +218,7 @@ Tactics.prototype.pickCover=function(bot,threat){
 };
 Tactics.prototype.move=function(bot,goal,speed,dt,actors,faceMove,arrivalRadius){
   var b=bot.brain,p=bot.position;b.repath-=dt;
+  speed*=(this.weapons[b.weapon]||{}).moveMul||1;
   if(this.nav.layered)goal=this.floorGoal(goal);
   // 巡逻点/枪声估计点可能落在陈设内。使用最近的可走地面作为到达目标。
   if(!this.nav.clear(goal.x,goal.z,this.nav.layered?goal.y:undefined)){var nearest=this.nav.nearest(goal);if(nearest<0)return false;goal=this.nav.point(nearest);}
@@ -224,7 +226,13 @@ Tactics.prototype.move=function(bot,goal,speed,dt,actors,faceMove,arrivalRadius)
   // Patrol points describe an area, not a spot every solid body must occupy.
   // Keep exact approach for melee/pickup and validate floor/visibility at corners.
   if(arrivalRadius&&dist(p,goal)<=arrivalRadius&&(!this.nav.layered||Math.abs(feet.y-goal.y)<.26)&&this.nav.line(feet,goal)){b.path=[];b.stuck=0;return true;}
-  if((!b.goal||dist(b.goal,goal)>1.4||Math.abs(b.goal.y-goal.y)>.8||!b.path.length)&&b.repath<=0){b.goal=copy(goal);b.path=this.nav.route(feet,goal,this.clock>=b.avoidJumpsUntil&&b.reload===0);b.repath=.7+this.random()*.3;this.stats.replans++;}
+  if((!b.goal||dist(b.goal,goal)>1.4||Math.abs(b.goal.y-goal.y)>.8||!b.path.length)&&b.repath<=0){
+    var canJump=this.clock>=b.avoidJumpsUntil&&b.reload===0;
+    // 跳台无法绕行，暂时不能跳时仍先走到起跳点，避免每次都搜索整张地图。
+    var needsJump=!canJump&&this.nav.onJumpIsland&&(this.nav.onJumpIsland(feet)||this.nav.onJumpIsland(goal));
+    b.goal=copy(goal);b.path=this.nav.route(feet,goal,canJump||!!needsJump);
+    b.repath=.7+this.random()*.3;this.stats.replans++;
+  }
   while(b.path.length&&!b.path[0].jump){
     var first=b.path[0],after=b.path[1],near=dist(p,first);
     var exact=near<(this.nav.layered?.025:.28)&&(!this.nav.layered||Math.abs(feet.y-first.y)<.025);
@@ -235,6 +243,7 @@ Tactics.prototype.move=function(bot,goal,speed,dt,actors,faceMove,arrivalRadius)
   var next=b.path[0];
   if(next.jump){
     if(dist(p,next.jump.from)<.42){
+      if(this.clock<b.avoidJumpsUntil||b.reload>0)return false;
       if(this.beginJump(bot,next.jump.to,'obstacle',actors))this.updateJump(bot,dt);
       else if((b.jumpWait+=dt)>1.2){
         // A teammate or opponent may occupy the landing. Try a ground detour
@@ -262,9 +271,11 @@ Tactics.prototype.move=function(bot,goal,speed,dt,actors,faceMove,arrivalRadius)
   if(b.stuck>1.1){b.path=[];b.repath=0;b.stuck=0;b.strafe*=-1;}
   return false;
 };
-Tactics.prototype.cancelScope=function(bot){var b=bot.brain;b.scoped=false;b.scopeTime=0;b.aimStable=0;if(b.recon)b.recon.activeUntil=0;};
+Tactics.prototype.cancelScope=function(bot){var b=bot.brain;b.scoped=false;b.scopeTime=0;b.aimStable=0;};
 Tactics.prototype.setBotScope=function(bot,dt){var b=bot.brain;b.scopeTime+=dt;b.scoped=b.scopeTime>=.22;};
-Tactics.prototype.canBotRecon=function(bot){var b=bot.brain;return Equipment&&Equipment.canRecon({alive:bot.alive,pvp:true,character:bot.characterId,weapon:b.weapon,scoped:b.scoped,goggles:bot.goggles})&&!b.reload&&!b.switchWait&&!b.jump&&b.motion.onGround&&!bot.throwing&&!bot.attacking;};
+Tactics.prototype.canBotRecon=function(bot){
+  return Equipment.canRecon({alive:bot.alive,pvp:true,character:bot.characterId,goggles:bot.goggles});
+};
 Tactics.prototype.reconDue=function(bot,seen){
   var b=bot.brain,r=b.recon;if(!r||this.clock<r.readyAt)return false;
   // Decisions to activate use only observations, previous intel and a patrol
@@ -273,7 +284,7 @@ Tactics.prototype.reconDue=function(bot,seen){
 };
 Tactics.prototype.updateRecon=function(bot,actors,seen){
   var b=bot.brain,r=b.recon;if(!r)return;
-  if(!this.canBotRecon(bot)){r.activeUntil=0;return;}
+  if(!this.canBotRecon(bot)){r.activeUntil=0;r.contacts=[];b.defend=null;b.intel=null;return;}
   if(r.activeUntil<=this.clock&&this.reconDue(bot,seen)){
     r.activeUntil=this.clock+Equipment.reconDuration;r.readyAt=this.clock+Equipment.reconCooldown;r.nextScan=0;b.probeAt=r.readyAt;this.stats.reconUses++;
   }
@@ -283,6 +294,56 @@ Tactics.prototype.updateRecon=function(bot,actors,seen){
 Tactics.prototype.reconContact=function(bot){
   var b=bot.brain,contacts=b.recon?b.recon.contacts:[],best=null,score=Infinity;
   contacts.forEach(function(c){if(this.clock-c.time>6)return;var d=dist(bot.position,c.position);if(d<score){score=d;best=c;}},this);return best;
+};
+// Only private snapshots guide movement. Visibility and radio use normal LOS.
+Tactics.prototype.readRecon=function(bot,seen){
+  var b=bot.brain,r=b.recon;b.intel=null;
+  if(!r||this.clock>=r.activeUntil||!r.contacts.length)return;
+  var flag=this.objectives&&b.order&&this.objectives.flags[b.order.index],near=0,priority=Infinity;
+  r.contacts.forEach(function(c){
+    var d=dist(c.position,bot.position),threat=flag&&dist(c.position,flag)<flag.r+3;
+    if(d<16)near++;
+    var score=d-(threat?8:0)-(c.id===b.targetId?2:0);
+    if(score<priority){priority=score;b.intel=c;}
+  });
+  b.pressure=near;
+  if(!seen&&b.intel){
+    b.memory={position:copy(b.intel.position),time:b.intel.time,kind:'recon'};
+    b.targetId=b.intel.id;
+  }
+};
+Tactics.prototype.reconMove=function(bot,actors,dt,seen){
+  var b=bot.brain,c=b.intel;if(!c)return false;
+  var defend=b.pressure>=2||bot.hp<35,point=seen?b.aim:c.position;
+  if(seen&&!defend)return false;
+  if(!seen){b.aim=copy(point);turn(bot,point,dt);}
+  if(this.objectives&&b.order&&dist(c.position,bot.position)>18&&!seen){
+    this.objectives.act(this,bot,actors,dt,false);turn(bot,point,dt);
+    b.state='recon-guard';return true;
+  }
+  if(!b.intelNext||this.clock>=b.intelNext||b.intelId!==c.id||defend!==b.intelDefend){
+    b.intelNext=this.clock+.45;b.intelId=c.id;b.intelDefend=defend;
+    b.intelGoal=defend?this.pickCover(bot,point):null;
+    if(!b.intelGoal){
+      var p=this.feet(bot),dx=point.x-p.x,dz=point.z-p.z,d=Math.hypot(dx,dz)||1;
+      var side=b.slot%2?1:-1,score=Infinity,goal=null;
+      // Score both flanks by exposure to other contacts, with a stable tie-break.
+      for(var s of [side,-side,0]){
+        var step=defend?-3:Math.min(4,Math.max(0,d-6));
+        var q=this.floorGoal({x:p.x+(dx*step-dz*s*3.2)/d,y:p.y,z:p.z+(dz*step+dx*s*3.2)/d});
+        if(!this.nav.clear(q.x,q.z,this.nav.layered?q.y:undefined))continue;
+        var eye={x:q.x,y:q.y+bot.eyeY-p.y,z:q.z},cost=dist(point,q)*(defend?-.25:.1);
+        if(!defend&&this.occluded(eye,point))cost+=6;
+        for(var other of b.recon.contacts)if((defend||other.id!==c.id)&&dist(q,other.position)<23&&!this.occluded(eye,other.position))cost+=4;
+        if(cost<score){score=cost;goal=q;}
+      }
+      b.intelGoal=goal;
+    }
+    this.stats.reconMoves++;
+  }
+  b.state=defend?'recon-cover':'recon-flank';
+  if(b.intelGoal)this.move(bot,b.intelGoal,this.level.speed*.9,dt,actors,false,.45);
+  return true;
 };
 Tactics.prototype.chooseCombatWeapon=function(bot,seen){
   var b=bot.brain;if(!this.weapons[bot.primary]||!this.weapons[bot.primary].sniper)return;
@@ -338,7 +399,7 @@ Tactics.prototype.sniperDecision=function(bot,seen,aim,actors,dt){
       if(this.clock>=b.postThink){b.cycleGoal=bot.hp<32&&b.cover?b.cover:this.findSniperPost(bot,aim,actors,true);b.postThink=this.clock+1.8;this.stats.sniperRepositions++;}
       if(b.cycleGoal)this.move(bot,b.cycleGoal,this.level.speed*.8,dt,actors,false,.8);return true;
     }
-    b.state='sniper-aim';this.setBotScope(bot,dt);this.updateRecon(bot,actors,seen);
+    b.state='sniper-aim';this.setBotScope(bot,dt);
     var facing=Math.abs(angle(Math.atan2(aim.x-bot.position.x,aim.z-bot.position.z)-b.yaw))<.045;
     b.aimStable=facing&&b.react===0?b.aimStable+dt:0;
     if(b.scoped&&b.aimStable>=this.level.react+.15&&b.shotWait<=0&&b.jumpRecovery===0&&b.magazines.rifle>0){
@@ -347,7 +408,7 @@ Tactics.prototype.sniperDecision=function(bot,seen,aim,actors,dt){
       else {this.stats.blockedShots++;b.shotWait=.15;}
     }return true;
   }
-  this.updateRecon(bot,actors,null);var intel=this.reconContact(bot);
+  var intel=this.reconContact(bot);
   if(intel){b.memory={position:copy(intel.position),time:intel.time,kind:'recon'};b.targetId=intel.id;}
   if(b.memory){
     b.aim=copy(b.memory.position);turn(bot,b.aim,dt);
@@ -357,19 +418,18 @@ Tactics.prototype.sniperDecision=function(bot,seen,aim,actors,dt){
       var active=b.recon&&b.recon.activeUntil>this.clock;
       if(!active)this.cancelScope(bot);else b.aimStable=0;
       this.move(bot,b.sniperPost,active?.8:this.level.speed*.8,dt,actors,false,.8);
-    }else {b.state=intel?'recon-watch':'sniper-watch';this.setBotScope(bot,dt);this.updateRecon(bot,actors,null);}
+    }else {b.state=intel?'recon-watch':'sniper-watch';this.setBotScope(bot,dt);}
     return true;
-  }
-  if(this.reconDue(bot,null)&&bot.characterId==='claude_true'&&bot.goggles&&bot.goggles.charges>0){
-    b.state='recon-survey';this.setBotScope(bot,dt);this.updateRecon(bot,actors,null);return true;
   }
   this.cancelScope(bot);return false;
 };
 Tactics.prototype.step=function(actors,dt,matchClock){
   dt=Math.min(.1,Math.max(0,dt));this.frameDt=dt;this.clock=matchClock===undefined?this.clock+dt:matchClock;
   this.noises=this.noises.filter(function(n){return this.clock-n.time<2.5;},this);
+  if(this.objectives)this.objectives.plan(actors);
   for(var ai=0;ai<actors.length;ai++){
-    var bot=actors[ai];if(!bot.alive||!bot.brain)continue;var b=bot.brain,seen=null,aim=null;b.scan-=dt;b.coverTimer-=dt;b.shotWait-=dt;b.switchWait=Math.max(0,b.switchWait-dt);b.jumpCooldown=Math.max(0,b.jumpCooldown-dt);b.jumpRecovery=Math.max(0,b.jumpRecovery-dt);
+    var bot=actors[ai];if(!bot.alive||!bot.brain)continue;var b=bot.brain,seen=null,aim=null;b.scan-=dt;b.coverTimer-=dt;b.shotWait=b.shotWait>0?b.shotWait-dt:0;b.switchWait=Math.max(0,b.switchWait-dt);b.jumpCooldown=Math.max(0,b.jumpCooldown-dt);b.jumpRecovery=Math.max(0,b.jumpRecovery-dt);
+    if(b.recon&&b.recon.activeUntil>this.clock)this.updateRecon(bot,actors,null);
     // Traversal owns movement until a safe landing. No mid-air firing or melee.
     if(b.jump){this.cancelScope(bot);this.updateJump(bot,dt);continue;}
     if(this.nav.layered){this.walk(bot,0,0,dt);if(!b.motion.onGround){this.cancelScope(bot);b.state='fall';continue;}}
@@ -397,7 +457,9 @@ Tactics.prototype.step=function(actors,dt,matchClock){
       }
       if(b.memory&&this.clock-b.memory.time>6){b.memory=null;b.targetId=null;b.cover=null;}
     }
-    if(this.loot&&this.loot(bot,seen,actors,dt)){this.cancelScope(bot);continue;}
+    if(b.recon.activeUntil<=this.clock)this.updateRecon(bot,actors,seen);
+    this.readRecon(bot,seen);
+    if(!b.intel&&this.loot&&this.loot(bot,seen,actors,dt)){this.cancelScope(bot);continue;}
     if(this.chooseCombatWeapon(bot,seen)){seen=null;aim=null;b.visibleId=null;}
     var slot=b.weapon===(bot.primary===undefined?'rifle':bot.primary)?'rifle':'sidearm',w=this.weapons[b.weapon]||this.weapons.pistol;
     // Re-evaluate usable owned slots after a drop or resupply. A knife never reloads,
@@ -410,7 +472,7 @@ Tactics.prototype.step=function(actors,dt,matchClock){
     }
     // 优先级行为树：换弹/避险 > 可见目标交战 > 记忆调查 > 分路推进。
     if(b.reload>0){b.reload=Math.max(0,b.reload-dt);if(b.reload===0){var take=Math.min(w.magSize-b.magazines[slot],b.reserves[slot]);b.magazines[slot]+=take;b.reserves[slot]-=take;}}
-    else if(!w.melee&&!(w.sniper&&this.clock-b.lastSniperShot<SniperCycle.duration)&&(b.magazines[slot]===0||(!seen&&b.magazines[slot]<Math.ceil(w.magSize*.35)))&&b.reserves[slot]>0){b.reload=w.reloadTime;b.burst=0;b.cover=null;}
+    else if(!w.melee&&!(w.sniper&&this.clock-b.lastSniperShot<SniperCycle.duration)&&(b.magazines[slot]===0||(!seen&&b.magazines[slot]<Math.ceil(w.magSize*.35)))&&b.reserves[slot]>0){b.reload=Equipment.reloadSeconds(w,bot.chest,bot.characterId);b.burst=0;b.cover=null;}
     if(b.memory&&(b.reload>0||bot.hp<32)&&b.coverTimer<=0){b.cover=this.pickCover(bot,b.memory.position);b.coverTimer=2.5;}
     // Looking at the opponent and following a retreat path are separate jobs.
     // Reload time also counts as observing an already visible opponent, so a
@@ -422,6 +484,12 @@ Tactics.prototype.step=function(actors,dt,matchClock){
     }else if(b.switchWait>0){this.cancelScope(bot);b.state='switch';
     }else if(!seen&&this.defendRecon(bot,actors,dt)){
       // A recon snapshot can warn about a flank; it never authorizes shooting.
+    }else if(!seen&&!w.sniper&&this.reconMove(bot,actors,dt,false)){
+      // Reacquire targets through the normal visibility scan next frame.
+    }else if(!seen&&this.objectives&&b.order&&
+             (b.order.role!=='defend'||!b.memory||this.clock-b.memory.time>1.6)&&
+             this.objectives.act(this,bot,actors,dt,false)){
+      // Stay on task rather than following stale noise away from the zone.
     }else if(this.sniperDecision(bot,seen,aim,actors,dt)){
       // Dedicated sniper / private recon subtree has handled this actor.
     }else if(seen){
@@ -429,12 +497,18 @@ Tactics.prototype.step=function(actors,dt,matchClock){
       var d=dist(bot.position,seen.position);
       if(b.react===0&&this.grenade&&this.grenade(bot,seen,actors)){b.state='grenade';this.stats.grenades++;continue;}
       if(this.tryEvade(bot,seen,actors)){this.updateJump(bot,dt);continue;}
-      if(bot.hp<32&&b.cover&&dist(bot.position,b.cover)>.8){b.state='cover';this.move(bot,b.cover,this.level.speed,dt,actors,false);}
+      if(this.reconMove(bot,actors,dt,true)){
+        // Let the cover decision steer movement while keeping the usual shot check below.
+      }
+      else if(bot.hp<32&&b.cover&&dist(bot.position,b.cover)>.8){b.state='cover';this.move(bot,b.cover,this.level.speed,dt,actors,false);}
+      else if(!w.melee&&this.objectives&&this.objectives.act(this,bot,actors,dt,true)){
+        // Keep facing the visible opponent while crossing the flag radius.
+      }
       else if(d>(w.melee?w.range*.8:24)){this.move(bot,this.floorGoal(b.memory.position,b.memory.position.y-1.2),this.level.speed*(w.melee?1.15:.85),dt,actors,false);}
       else if(b.react===0&&!w.melee){
         b.strafeTimer-=dt;if(b.strafeTimer<=0){b.strafeTimer=.8+this.random();b.strafe*= -1;}
         // 枪口稳定后短点射；射击时慢移，停火时拉扯。
-        var vx=(aim.x-bot.position.x)/(d||1),vz=(aim.z-bot.position.z)/(d||1),speed=b.burst>0?.32:1.6;
+        var vx=(aim.x-bot.position.x)/(d||1),vz=(aim.z-bot.position.z)/(d||1),speed=(b.burst>0?.32:1.6)*(w.moveMul||1);
         var sx=bot.position.x+(-vz*b.strafe-vx*(d<8?1:0))*speed*dt,sz=bot.position.z+(vx*b.strafe-vz*(d<8?1:0))*speed*dt;
         if(this.nav.clear(sx,sz,this.nav.layered?this.feet(bot).y:undefined)){if(this.nav.layered)this.walk(bot,sx-bot.position.x,sz-bot.position.z,0);else{bot.position.x=sx;bot.position.z=sz;}}else b.strafe*=-1;
       }
@@ -442,8 +516,8 @@ Tactics.prototype.step=function(actors,dt,matchClock){
       if(!b.jump&&b.jumpRecovery===0&&b.react===0&&facing&&b.shotWait<=0&&(b.magazines[slot]>0||w.melee&&d<=w.range)){
         var freshAim=this.visible(bot,seen);
         if(freshAim&&!this.friendlyLine(bot,freshAim,actors)&&this.fire(bot,freshAim,w,this.level.error)!==false){
-          if(!w.melee)b.magazines[slot]--;b.shots++;this.stats.shots++;if(b.burst<=0)b.burst=2+Math.floor(this.random()*3);b.burst--;
-          b.shotWait=w.melee?w.shootInterval:(b.burst>0?w.shootInterval:.35+this.random()*.35);this.noise(bot.team,bot.position,w.melee?7:28);
+          if(!w.melee)b.magazines[slot]--;b.shots++;this.stats.shots++;if(b.burst<=0)b.burst=(b.weapon==='lmg'?6:2)+Math.floor(this.random()*3);b.burst--;
+          b.shotWait=w.melee?w.shootInterval:b.burst>0?w.shootInterval+Math.max(-dt,b.shotWait):.35+this.random()*.35;this.noise(bot.team,bot.position,w.melee?7:28);
         }else {this.stats.blockedShots++;b.shotWait=.14;}
       }
     }else if(b.memory){
@@ -456,7 +530,7 @@ Tactics.prototype.step=function(actors,dt,matchClock){
       if(this.move(bot,goal,this.level.speed,dt,actors,true,this.nav.radius*2+.03)){b.routeStep+=b.routeDirection;if(b.routeStep>=route.length){b.routeStep=route.length-2;b.routeDirection=-1;}if(b.routeStep<0){b.routeStep=1;b.routeDirection=1;}b.path=[];b.repath=0;}
       if(b.stuck>.6)b.yaw+=dt*.8;
     }
-    if(!seen&&!(w.sniper&&b.memory)&&b.state!=='recon-defend')b.aim={x:bot.position.x+Math.sin(b.yaw)*8,y:bot.eyeY-.2,z:bot.position.z+Math.cos(b.yaw)*8};
+    if(!seen&&!b.intel&&!(w.sniper&&b.memory)&&b.state!=='recon-defend')b.aim={x:bot.position.x+Math.sin(b.yaw)*8,y:bot.eyeY-.2,z:bot.position.z+Math.cos(b.yaw)*8};
   }
 };
 var api={Navigation:Navigation,Tactics:Tactics,segmentBox:segmentBox,levels:LEVELS};

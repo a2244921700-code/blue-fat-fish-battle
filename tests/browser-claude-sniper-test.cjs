@@ -8,10 +8,10 @@ try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on
  await page.addInitScript(()=>{localStorage.setItem('bff_loadout_v1',JSON.stringify({skins:{red:'deepseek',blue:'claude_fake'},team:'blue'}));const raf=requestAnimationFrame;window.requestAnimationFrame=f=>raf(t=>{if(!window.freezeSniper)f(t);});});
  await page.goto(process.env.FISH_TEST_URL||'http://127.0.0.1:8123/');await page.waitForFunction(()=>window.FishGame);
  await page.click('#btn-start');await page.click('#btn-inventory');await page.click('.inv-tab[data-tab="skin"]');
- check('仓库三名角色开放，其余五名预告',await page.locator('.inv-item:enabled').count()===3&&await page.locator('.inv-item:disabled').count()===5);
+ check('仓库四名角色开放，其余四名预告',await page.locator('.inv-item:enabled').count()===4&&await page.locator('.inv-item:disabled').count()===4);
  check('伪Claude红方、真Claude蓝方且新默认正确',await page.locator('#inv-faction-red #inv-item-claude_fake').count()===1&&await page.locator('#inv-faction-blue #inv-item-claude_true .ii-eq').textContent()==='蓝方已装配');
  await page.waitForFunction(()=>document.querySelector('#inv-item-claude_true img').complete&&document.querySelector('#inv-item-claude_true img').naturalWidth>0);
- await page.screenshot({path:path.join(out,'characters.webp'),type:'webp',quality:85});
+ await page.screenshot({path:path.join(out,'characters.jpg'),type:'jpeg',quality:85});
  await page.click('.inv-tab[data-tab="weapon"]');await page.click('#inv-filter-primary');await page.click('#inv-item-sniper');await page.click('#btn-inv-equip');
  check('狙击枪可装配，数据展示.338弹药',await page.locator('#inv-detail').textContent().then(s=>s.includes('.338 Lapua Magnum')&&s.includes('5 发')));
  await page.click('#inv-filter-helmet');check('同一头部分类显示两件装备',await page.locator('#inv-grid .inv-item').count()===2);
@@ -19,13 +19,13 @@ try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on
  check('装备头盔自动卸下护目镜',await page.evaluate(()=>{const l=JSON.parse(localStorage.getItem('bff_loadout_v1'));return l.helmet==='iron-rice-bowl'&&!l.goggles;}));
  await page.click('#inv-item-tactical-goggles');await page.click('#btn-inv-equip');
  check('装备护目镜自动卸下头盔',await page.evaluate(()=>{const l=JSON.parse(localStorage.getItem('bff_loadout_v1'));return !l.helmet&&l.goggles==='tactical-goggles';}));
- await page.screenshot({path:path.join(out,'goggles-armory.webp'),type:'webp',quality:85});
+ await page.screenshot({path:path.join(out,'goggles-armory.jpg'),type:'jpeg',quality:85});
  await page.click('#btn-inv-back');await page.click('#btn-pvp-mode');
  await page.waitForFunction(()=>FishGame.__debug.getCharacters().local&&FishGame.__debug.getPvp().active&&FishGame.__debug.getPvp().mySkin==='claude_true'&&!document.querySelector('#loading-overlay:not(.hidden)'),{},{timeout:120000});
  await page.evaluate(()=>{window.freezeSniper=true;window.d=FishGame.__debug;d.enterFallback();d.getPvpTactics().step=()=>{};window.stepSniper=t=>{d.setState('playing');for(let n=0;n<t-1e-7;n+=.05)d.update(Math.min(.05,t-n));};stepSniper(4);});
  check('快速出战带入真Claude、狙击枪、护目镜，不挂头盔模型',await page.evaluate(()=>{const c=d.getCharacters(),e=d.getEquipment();return c.local.characterId==='claude_true'&&c.view.meshes.filter(m=>m.visible).map(m=>m.name).join()==='Mesh_Arms'&&d.getPvp().weapon==='sniper'&&e.goggles.charges===4&&!e.player.object&&d.getAmmo().mag===5;}));
  check('双方8v8各1名AI狙击手，蓝方优先护目镜且弹药正确',await page.evaluate(()=>['red','blue'].every(team=>d.getEnemies().filter(e=>e.team===team&&e.pvpPrimary==='sniper').length===1)&&d.getEnemies().filter(e=>e.team==='blue'&&e.pvpPrimary==='sniper').every(e=>e.goggles.id==='tactical-goggles')&&d.getEnemies().filter(e=>e.pvpPrimary==='sniper').every(e=>e.brain.weapon==='sniper'&&e.brain.magazines.rifle===5&&e.brain.reserves.rifle===20)));
- check('未开镜时耐久显示、技能UI隐藏',await page.locator('#goggles-status').textContent().then(s=>s.includes('4 / 4')&&!/侦察|冷却/.test(s)));
+ check('未开镜时耐久显示、侦察就绪',await page.locator('#goggles-status').textContent().then(s=>s.includes('4 / 4')&&/侦察|冷却/.test(s)));
  await page.mouse.move(720,480);await page.mouse.down({button:'right'});await page.evaluate(()=>stepSniper(.25));
  let scope=await page.evaluate(()=>d.getScope());check('实际右键开镜：22度视野、精确散布、技能可激活',scope.held&&scope.fov===22&&scope.eligible&&scope.spread<.001,scope);
  check('开镜覆盖层与准星可见，持枪模型收起',await page.locator('#sniper-scope').isVisible()&&await page.evaluate(()=>!d.getGun().group.visible));
@@ -39,7 +39,7 @@ try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on
  const pixels=await page.evaluate(()=>{const after=readSniperPixels();let changed=0,gold=0,minY=960,maxY=0;for(let y=150;y<950;y++)for(let x=500;x<940;x++){const i=(y*1440+x)*4;if(Math.abs(after[i]-beforeRecon[i])+Math.abs(after[i+1]-beforeRecon[i+1])+Math.abs(after[i+2]-beforeRecon[i+2])>30){changed++;if(after[i]>200&&after[i+1]>100&&after[i+2]<150){gold++;minY=Math.min(minY,y);maxY=Math.max(maxY,y);}}}return {changed,gold,height:maxY-minY,meshes:d.getScope().fx.meshes};});report.xray=pixels;
  const enemyMeshes=await page.evaluate(()=>d.getEnemies().filter(e=>e.isBot&&e.alive&&e.team!==d.getPvp().myTeam).reduce((n,e)=>n+e.character.meshes.filter(m=>m.visible).length,0));
  check('墙后角色产生全身高亮轮廓、仅敌方蒙皮进入遮罩',pixels.changed>1000&&pixels.gold>500&&pixels.height>250&&pixels.meshes===enemyMeshes,pixels);
- await page.screenshot({path:path.join(out,'sniper-recon.webp'),type:'webp',quality:90});
+ await page.screenshot({path:path.join(out,'sniper-recon.jpg'),type:'jpeg',quality:90});
  const blocked=await page.evaluate(()=>{const hp=targetSniper.hp;d.shootOnce();return {hp,target:targetSniper.hp,mag:d.getAmmo().mag,occluded:d.getPvpTactics().occluded(d.getCamera().position,targetSniper.mesh.position)};});
  check('透视不改变墙体挡弹和AI视线',blocked.hp===blocked.target&&blocked.mag===4&&blocked.occluded,blocked);
  await page.evaluate(()=>stepSniper(3.1));scope=await page.evaluate(()=>d.getScope());check('3秒后描边结束但冷却保留',scope.activeUntil<scope.clock&&scope.readyAt>scope.clock,scope);
@@ -58,7 +58,7 @@ try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on
  await page.evaluate(()=>stepSniper(4.2));scope=await page.evaluate(()=>d.getScope());
  check('复活恢复4耐久，但不刷新技能冷却',await page.evaluate(()=>d.getPlayer().hp===100&&d.getEquipment().goggles.charges===4)&&scope.readyAt===headHits.ready&&scope.readyAt>scope.clock,scope);
  await page.mouse.up({button:'right'});await page.mouse.down({button:'right'});await page.evaluate(()=>stepSniper(.25));check('复活重新开镜显示剩余冷却',await page.locator('#goggles-status').textContent().then(s=>s.includes('冷却')));
- await page.keyboard.press('Digit2');await page.evaluate(()=>stepSniper(.8));check('切副武器关闭开镜且技能UI隐藏',await page.evaluate(()=>d.getPvp().weapon==='pistol'&&!d.getScope().eligible&&d.getScope().fov===72)&&await page.locator('#goggles-status').textContent().then(s=>!/冷却|侦察/.test(s)));
+ await page.keyboard.press('Digit2');await page.evaluate(()=>stepSniper(.8));check('切副武器关闭开镜仍显示技能冷却',await page.evaluate(()=>d.getPvp().weapon==='pistol'&&d.getScope().eligible&&d.getScope().fov===72)&&await page.locator('#goggles-status').textContent().then(s=>/冷却|侦察/.test(s)));
  await page.keyboard.press('Digit1');await page.evaluate(()=>stepSniper(1));await page.mouse.up({button:'right'});await page.mouse.down({button:'right'});await page.evaluate(()=>stepSniper(.25));
  await page.evaluate(()=>stepSniper(Math.max(0,d.getScope().readyAt-d.getScope().clock)+.1));await page.keyboard.press('KeyV');check('60秒自然到期后技能可再次使用',await page.evaluate(()=>d.getScope().activeUntil>d.getScope().clock));
  await page.mouse.up({button:'right'});await page.evaluate(()=>stepSniper(.25));

@@ -43,8 +43,8 @@
       "name": "近距离拉扯同时后退和侧移，继续正常短点射",
       "ok": true,
       "shots": 6,
-      "retreatedMetres": 1.1129867731301466,
-      "maxSideMovement": 1.4035798593259445
+      "retreatedMetres": 1.1608516526103045,
+      "maxSideMovement": 1.4803915961546508
     },
     {
       "name": "撤退途中枪线有队友时不开火，队友离开后恢复",

@@ -9,10 +9,10 @@ try{const page=await browser.newPage({viewport:{width:1440,height:900}});page.on
  await page.mouse.move(720,450);await page.mouse.down({button:'right'});await page.evaluate(()=>stepBolt(.25));await page.keyboard.press('KeyV');const ready=await page.evaluate(()=>d.getScope().readyAt);
  await page.mouse.click(720,450);let s=await page.evaluate(()=>({scope:d.getScope(),ammo:d.getAmmo(),visible:d.getGun().group.visible}));
  check('实际左键开火后立即退镜，保存右键按住状态，弹匣仅减1发',s.scope.cycle&&s.scope.inputHeld&&!s.scope.held&&s.scope.fov===72&&s.ammo.mag===4&&s.ammo.reserve===20&&!s.ammo.reloading&&s.visible,s);
- check('退镜终止侦察显示，但保留技能冷却',s.scope.activeUntil===0&&s.scope.readyAt===ready&&!s.scope.eligible,s.scope);
+ check('退镜保持侦察和技能冷却',s.scope.activeUntil>s.scope.clock&&s.scope.readyAt===ready&&s.scope.eligible,s.scope);
  await page.evaluate(()=>stepBolt(.45));const moving=await page.evaluate(()=>{const r=d.getCharacters().view;return {cycle:d.getScope().cycle,held:d.getScope().held,pull:r.weapon.bolt.position.z-r.weapon.bolt.userData.homeZ,caseVisible:r.weapon.spentCase.visible,handError:r.bones.Grip_R.getWorldPosition(new THREE.Vector3()).distanceTo(r.weapon.boltGrip.getWorldPosition(new THREE.Vector3())),time:r.boltTime};});report.moving=moving;
  check('后拉枪栓、抛出弹壳、右手到达枪栓，动作期间不开镜',moving.pull>.1&&moving.caseVisible&&moving.handError<.045&&!moving.held&&moving.time>.4,moving);
- await page.evaluate(()=>d.renderFrame());await page.screenshot({path:path.join(out,'bolt-open.webp'),type:'webp',quality:88});
+ await page.evaluate(()=>d.renderFrame());await page.screenshot({path:path.join(out,'bolt-open.jpg'),type:'jpeg',quality:88});
  await page.mouse.click(720,450);check('拉栓期间再次点击不重复射击',await page.evaluate(()=>d.getAmmo().mag===4));
  await page.evaluate(()=>stepBolt(.68));check('动作完成前即使一直按住右键仍不进入瞄准',await page.evaluate(()=>!!d.getScope().cycle&&!d.getScope().held&&document.getElementById('sniper-scope').classList.contains('hidden')&&d.getScope().fov===72));
  await page.evaluate(()=>stepBolt(.04));check('动作完成时仍按右键，才开始自动回镜',await page.evaluate(()=>!d.getScope().cycle&&d.getScope().held&&d.getScope().inputHeld));await page.evaluate(()=>stepBolt(.22));check('自动回镜完成，枪栓复位，弹匣和备弹没有增加',await page.evaluate(()=>d.getScope().fov===22&&d.getAmmo().mag===4&&d.getAmmo().reserve===20&&Math.abs(d.getCharacters().view.weapon.bolt.position.z-.095)<1e-7&&!d.getCharacters().view.weapon.spentCase.visible));

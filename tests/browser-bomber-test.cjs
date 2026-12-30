@@ -2,7 +2,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const OUT=path.join(__dirname,'bomber-results');fs.mkdirSync(OUT,{recursive:true});
+const OUT=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'bomber-results');fs.mkdirSync(OUT,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:'msedge'}),report={checks:[],errors:[],shaderErrors:[]};
  function check(name,value){assert(value,name);report.checks.push(name);console.log('PASS | '+name);}
@@ -18,9 +18,11 @@ const OUT=path.join(__dirname,'bomber-results');fs.mkdirSync(OUT,{recursive:true
    window.prepareBomber=()=>{d.clearRadiation();d.clearProjectiles();d.clearCovers();d.releaseKeys();d.removeBoss();d.getWave().state='test';d.getEnemies().forEach(e=>{e.alive=false;e.respawnTimer=99999;e.mesh.visible=false;if(e.groundShadow)e.groundShadow.visible=false;});d.setHp(100);d.setArmor(0);d.setDifficulty('normal');d.setEnvTheme(0,false);d.setUpgradeLevel('speed',0);d.resetHurt();d.setParticles(true);const p=d.getPlayer();p.pos.set(0,0,36);p.velY=0;p.onGround=true;p.yaw=0;p.pitch=.24;d.setState('playing');d.updatePlayer(0);d.setState('paused');};
    window.boom=(x=0,z=17)=>{d.setState('playing');const e=d.spawnEnemy('bomber',x,z);d.explodeBomber(e);d.setState('paused');return e;};
    prepareBomber();
+   // 无尽模式开局 3 秒免侦测，等保护期结束再验证自爆触发。
+   stepBomber(3.1);
   });
   await page.addStyleTag({content:'#fallback-hint,#notice-pop,#bomber-warn,#achievement-pop{visibility:hidden!important}'});
-  const natural=await page.evaluate(()=>{const d=FishGame.__debug,p=d.getPlayer();p.pos.set(0,0,18.6);const e=d.spawnEnemy('bomber',0,17);stepBomber(.02);const armed=e.fuseTimer; p.pos.set(0,0,36);stepBomber(3.05);return {armed,alive:e.alive,zones:d.getRadiation().zones.length};});
+  const natural=await page.evaluate(()=>{const d=FishGame.__debug,p=d.getPlayer();p.pos.set(0,0,18.6);const e=d.spawnEnemy('bomber',0,17);e.seeCheckTimer=0;stepBomber(.02);const armed=e.fuseTimer; p.pos.set(0,0,36);stepBomber(3.05);return {armed,alive:e.alive,zones:d.getRadiation().zones.length};});
   check('真实自爆鱼点燃 3 秒引信后才产生污染区',natural.armed>2.9&&!natural.alive&&natural.zones===1);
   await page.evaluate(()=>{prepareBomber();boom();stepBomber(.55);FishGame.__debug.renderFrame();});await page.screenshot({path:path.join(OUT,'01-fireball.png')});
   await page.evaluate(()=>{stepBomber(3.95);FishGame.__debug.renderFrame();});await page.screenshot({path:path.join(OUT,'02-mushroom.png')});
@@ -63,7 +65,7 @@ const OUT=path.join(__dirname,'bomber-results');fs.mkdirSync(OUT,{recursive:true
   const cycles=await page.evaluate(()=>{const d=FishGame.__debug,result=[];for(let i=0;i<3;i++){d.restart(true);d.enterGameWorld();d.enterFallback();prepareBomber();boom();d.getPlayer().pos.set(0,0,24);stepBomber(1);d.renderFrame();d.restart(true);d.renderFrame();const s=d.getSceneStats();result.push({geometries:s.geometries,textures:s.textures,fx:d.getBomberFxStats()});}return result;});report.resourceCycles=cycles;
   check('重复进入、引爆、受伤、退出三次，几何和纹理数量不累积',cycles[1].geometries===cycles[2].geometries&&cycles[1].textures===cycles[2].textures&&cycles.every(c=>!c.fx.world&&!c.fx.screen));
   // Debug startPvp bypasses the UI loader; load both team rigs before using it.
-  await page.evaluate(()=>FishCharacters.load(null,['deepseek','claude_fake']));
+  await page.evaluate(()=>FishCharacters.load());
   const switched=await page.evaluate(()=>{const d=FishGame.__debug;d.enterGameWorld();d.enterFallback();prepareBomber();boom();d.startPvp({teamSize:6});d.enterFallback();d.getPvpTactics().step=()=>{};stepBomber(4);const before=d.getPlayer().hp;const fake=d.spawnEnemy('bomber',d.getPlayer().pos.x,d.getPlayer().pos.z);d.setState('playing');d.explodeBomber(fake);d.setState('paused');return {before,after:d.getPlayer().hp,zones:d.getRadiation().zones.length,fx:d.getBomberFxStats(),mode:d.getSceneStats().worldMode};});
   check('切换 FPS 清理辐射及 GPU 缓冲，FPS 不触发自爆污染',switched.mode==='pvp'&&switched.zones===0&&switched.before===switched.after&&!switched.fx.world&&!switched.fx.screen);
   const cleanup=await page.evaluate(()=>{const d=FishGame.__debug;d.restart(true);return {zones:d.getRadiation().zones.length,fx:d.getBomberFxStats()};});

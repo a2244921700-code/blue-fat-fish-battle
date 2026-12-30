@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const OUT=path.join(__dirname,'story-act1-results');fs.mkdirSync(OUT,{recursive:true});const report={checks:[],errors:[]};function check(n,ok,detail){assert(ok,n+' '+JSON.stringify(detail||''));report.checks.push(n);if(detail)report[n]=detail;console.log('PASS | '+n);}
+const OUT=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'story-act1-results');fs.mkdirSync(OUT,{recursive:true});const report={checks:[],errors:[]};function check(n,ok,detail){assert(ok,n+' '+JSON.stringify(detail||''));report.checks.push(n);if(detail)report[n]=detail;console.log('PASS | '+n);}
 (async()=>{const browser=await chromium.launch({headless:true,channel:'msedge'});try{const page=await browser.newPage({viewport:{width:1440,height:900}});page.on('pageerror',e=>report.errors.push(e.message));const cdp=await page.context().newCDPSession(page),{targetInfo}=await cdp.send('Target.getTargetInfo');await cdp.send('Browser.grantPermissions',{origin:'http://127.0.0.1:8123',permissions:['keyboardLock','pointerLock'],browserContextId:targetInfo.browserContextId});
  await page.addInitScript(()=>{window.lockOrder=[];const lock=Element.prototype.requestPointerLock,full=Element.prototype.requestFullscreen;Element.prototype.requestPointerLock=function(...args){lockOrder.push('pointer');return lock.apply(this,args);};Element.prototype.requestFullscreen=function(...args){lockOrder.push('fullscreen');return full.apply(this,args);};});
  await page.goto('http://127.0.0.1:8123');await page.waitForFunction(()=>window.FishGame);await page.click('#btn-start');await page.click('#btn-mode-campaign');await page.click('#btn-story-1');await page.waitForFunction(()=>document.getElementById('loading-overlay').classList.contains('hidden'),null,{timeout:90000});
@@ -8,6 +8,10 @@ const OUT=path.join(__dirname,'story-act1-results');fs.mkdirSync(OUT,{recursive:
  if(await page.locator('#pointer-overlay').isVisible())await page.click('#btn-pointer-enter');await page.waitForFunction(()=>document.pointerLockElement&&FishGame.__debug.getState()==='playing');
  check('真实 Edge 同时进入鼠标锁定与网页全屏',await page.evaluate(()=>document.pointerLockElement===document.getElementById('game-canvas')&&!!document.fullscreenElement));
  check('成功锁定后无常驻黄条及进入遮罩',await page.evaluate(()=>getComputedStyle(document.getElementById('fallback-hint')).display==='none'&&document.getElementById('pointer-overlay').classList.contains('hidden')));
+ await page.keyboard.press('b');await page.waitForFunction(()=>!document.pointerLockElement&&FishGame.__debug.getStory().runtime.state.modal==='bag');
+ check('背包主动释放指针且保留剧情状态',await page.evaluate(()=>FishGame.__debug.getState()==='playing'));
+ await page.click('#ch-bag [data-close]');await page.waitForFunction(()=>!!document.pointerLockElement&&FishGame.__debug.getState()==='playing');
+ check('点击背包返回后恢复锁定',await page.locator('#ch-bag').isHidden());
  await page.keyboard.press('Escape');await page.waitForFunction(()=>FishGame.__debug.getState()==='paused');check('Esc 释放鼠标并正常暂停',await page.locator('#pause-overlay').isVisible());
  await page.waitForTimeout(1400);await page.click('#btn-resume');await page.waitForFunction(()=>!!document.pointerLockElement&&FishGame.__debug.getState()==='playing');check('继续按钮可重新获得锁定',await page.evaluate(()=>FishGame.__debug.getLockMode()==='locked'));
  // Exercise real UI with an injected API rejection; never change the user's browser settings.

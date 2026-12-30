@@ -4,7 +4,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const URL=process.env.FISH_TEST_URL||'http://127.0.0.1:8123/',OUT=path.join(__dirname,'lobby-results');
+const URL=process.env.FISH_TEST_URL||'http://127.0.0.1:8123/',OUT=process.env.FISH_TEST_OUTPUT||path.join(__dirname,'lobby-results');
 fs.mkdirSync(OUT,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
@@ -32,7 +32,7 @@ fs.mkdirSync(OUT,{recursive:true});
   await shot(page,'final-menu');await page.click('#btn-start');
   check('进入大厅不提前进入对局或全屏',await page.evaluate(()=>FishGame.__debug.getState()==='levelSelect'&&!document.fullscreenElement));
   check('大厅战绩读取真实存档',await page.locator('#side-best-score').textContent()==='12345'&&await page.locator('#side-best-time').textContent()==='5:21'&&await page.locator('#side-best-combo').textContent()!=='—');
-  check('无效仓库数据回退到默认装备',await page.locator('#lobby-sidearm').textContent()==='手枪'&&await page.locator('#lobby-skin-name').textContent()==='伪·Claude娘');
+  check('无效仓库数据回退到默认装备',await page.locator('#lobby-sidearm').textContent()==='手枪'&&await page.locator('#lobby-skin-name').textContent()==='真·Claude娘');
   await page.click('#level-overlay [data-open-help]');check('操作指南在原界面上打开',await page.locator('#controls-dialog').isVisible());
   await page.keyboard.press('Escape');check('Esc 只关闭指南，不退出大厅',!(await page.locator('#controls-dialog').isVisible())&&await page.locator('#level-overlay').isVisible());
   await page.click('#btn-lobby-settings');await page.keyboard.press('Escape');check('设置按 Esc 返回来源大厅',await page.locator('#level-overlay').isVisible());
@@ -43,11 +43,11 @@ fs.mkdirSync(OUT,{recursive:true});
   await page.click('#inv-item-fishpistol');await page.click('#btn-inv-equip');
   check('装备保存且状态立即更新',await page.evaluate(()=>JSON.parse(localStorage.getItem('bff_loadout_v1')).secondary==='fishpistol')&&await page.locator('#inv-item-fishpistol').getAttribute('aria-pressed')==='true');
   check('武器预览来自真实模型静态图',await page.locator('#inv-item-rifle img').evaluate(el=>el.complete&&el.naturalWidth===640&&el.src.includes('/weapons/rifle.png')));
-  await page.click('.inv-tab[data-tab="skin"]');check('旧图片角色已移除，只有模型角色可选择',await page.locator('.inv-item:enabled').count()===2&&await page.locator('#inv-item-deepseek').count()===1);await page.keyboard.press('Escape');
-  check('大厅装备与形象跟随仓库选择',await page.locator('#lobby-sidearm').textContent()==='鱼人手枪'&&await page.locator('#lobby-skin-name').textContent()==='伪·Claude娘');
+  await page.click('.inv-tab[data-tab="skin"]');check('旧图片角色已移除，只有模型角色可选择',await page.locator('.inv-item:enabled').count()===4&&await page.locator('#inv-item-deepseek').count()===1);await page.keyboard.press('Escape');
+  check('大厅装备与形象跟随仓库选择',await page.locator('#lobby-sidearm').textContent()==='鱼人手枪'&&await page.locator('#lobby-skin-name').textContent()==='真·Claude娘');
   await page.click('#btn-pvp-mode');
   await page.waitForFunction(()=>FishGame.__debug.getPvp().active&&document.getElementById('loading-overlay').classList.contains('hidden'),null,{timeout:60000});
-  check('快速出战直接载入且继承仓库副武器与形象',await page.evaluate(()=>{const p=FishGame.__debug.getPvp();return p.myWeapon==='fishpistol'&&p.mySkin==='claude_fake'&&!document.getElementById('pvp-overlay');}));
+  check('快速出战直接载入且继承仓库副武器与形象',await page.evaluate(()=>{const p=FishGame.__debug.getPvp();return p.myWeapon==='fishpistol'&&p.mySkin==='claude_true'&&!document.getElementById('pvp-overlay');}));
   await page.evaluate(async()=>{FishGame.__debug.restart(true);if(document.fullscreenElement)await document.exitFullscreen();});await page.click('#btn-start');
   await page.click('#btn-mode-pvp');
   check('房间列表明确本地连接，不伪造延迟',await page.locator('#room-list .c-ping').allTextContents().then(a=>a.length===4&&a.every(t=>t==='本地')));
@@ -92,7 +92,9 @@ fs.mkdirSync(OUT,{recursive:true});
   check('刷新后装备持久化',await page.locator('#lobby-sidearm').textContent()==='鱼人手枪');
   // Focus cycle keeps keyboard navigation within current screen.
   await page.locator('#btn-level-back').focus();await page.keyboard.press('Tab');check('Tab 不会进入遮挡的游戏 HUD',await page.evaluate(()=>document.getElementById('level-overlay').contains(document.activeElement)));
-  for(const [width,height,label] of [[1440,900,'desktop'],[1366,768,'laptop'],[390,844,'phone'],[844,390,'landscape']]){
+  const layouts=[[1440,900,'desktop'],[1366,768,'laptop'],[1280,720,'desktop-720']];
+  if(process.env.FISH_TEST_TOUCH==='1')layouts.push([390,844,'phone'],[844,390,'landscape']);
+  for(const [width,height,label] of layouts){
    await page.setViewportSize({width,height});await layout(page,'#level-overlay',label+' 大厅');
    if(label==='desktop')await shot(page,'final-lobby');if(label==='phone')await shot(page,'final-phone-lobby');
    await page.click('#btn-inventory');await layout(page,'#inventory-overlay',label+' 仓库');if(label==='desktop')await shot(page,'final-armory');if(label==='phone')await shot(page,'final-phone-armory');

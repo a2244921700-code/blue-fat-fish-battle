@@ -55,6 +55,7 @@
   function ball(){return geo('ball',function(){return new root.THREE.SphereGeometry(1,10,8);});}
   function potShape(){return geo('pot',function(){var T=root.THREE;return new T.LatheGeometry([[0,0],[.29,0],[.38,.12],[.47,.46],[.42,.72],[.28,.91],[.23,1.03],[.29,1.06],[.29,1.15],[.20,1.15],[.19,1.03],[.23,.92],[.34,.72],[.38,.45],[.30,.16],[0,.16]].map(function(p){return new T.Vector2(p[0],p[1]);}),20);});}
   function pot(b,x,y,z,size,glazed){
+    if(b.kit&&glazed){b.kit.add('WaterAmphora',x,y+(b.offsetY||0),z,x+z,size);return;}
     b.add(potShape(),glazed?'teal':'terra',x,y,z,size,size,size);
     b.add(ring(),'cream',x,y+.72*size,z,.43*size,.43*size,.43*size,PI/2);
     [-1,1].forEach(function(s){b.add(ring(),glazed?'teal':'terra',x+s*.35*size,y+.81*size,z,.16*size,.20*size,.16*size,0,PI/2);});
@@ -80,12 +81,31 @@
       function box(mat,u,y,out,a,hh,dd,rz){b.box(mat,x+tx*u+nx*(depth+out),y,z+tz*u+nz*(depth+out),a,hh,dd,turn,rz||0);}
       function at(u,y,out){return new T.Vector3(x+tx*u+nx*(depth+out),y,z+tz*u+nz*(depth+out));}
       function visible(u,y){if(nz===1&&y<(o.plainSouthBelow||0))return false;var p=at(u,y,.12);p.y+=o.min.y;return !map.solids.some(function(s){return s!==o&&s.kind!=='arch'&&p.x>s.min.x+.01&&p.x<s.max.x-.01&&p.y>s.min.y&&p.y<s.max.y&&p.z>s.min.z+.01&&p.z<s.max.z-.01;});}
+      // 新回廊和旧城的台地会抬高街面。只在平整的路面安放入口，窗台不切进台阶。
+      function groundAt(u){
+        var p=at(u,0,.43),base=o.min.y;
+        for(var s of map.surfaces){
+          if(p.x<s.x0||p.x>s.x1||p.z<s.z0||p.z>s.z1)continue;
+          base=Math.max(base,root.FishFpsLayout.height(s,p.x,p.z));
+        }
+        return base-o.min.y;
+      }
+      var floor=groundAt(0);
+      var entryFits=len>3.5&&h-floor>3.92&&Math.abs(groundAt(-1.24)-floor)<.08&&Math.abs(groundAt(1.24)-floor)<.08;
       // Eave corbels and a shadow reveal make the silhouette and wall depth read.
       for(var cor=-len/2+.6;cor<len/2-.4;cor+=1.15)if(visible(cor,h-.6))box('wood',cor,h-.57,.22,.16,.22,.67);
       var columns=Math.max(1,Math.floor((len-2)/3.2)),spacing=(len-2)/columns;
       for(var row=0;row<Math.floor(h/3);row++)for(var col=0;col<columns;col++){
         var u=-len/2+1+spacing*(col+.5),y=2.1+row*2.75;
-        if(!visible(u,y)||(row===0&&Math.abs(u)<1.8))continue;
+        var sill=Math.max(groundAt(u-.75),groundAt(u+.75));
+        if(!visible(u,y)||y-sill<1.75||(entryFits&&Math.abs(u)<2&&y-floor<4.37))continue;
+        // 二层花窗、错列木百叶与原有开敞阳台交替，保留首层圆拱。
+        var flower=row===1&&y-sill>3.24&&(col+fi)%3===0;
+        if(b.kit&&(flower||(row+col+index)%3===1)&&!(row===0&&col%2===0)&&!(row===1&&col%3===1&&len>12)){
+          var windowAt=at(u,y,.025);
+          b.kit.add(flower?'OrchardBay':'StarWindow',windowAt.x,y+o.min.y,windowAt.z,turn,flower?1:.93);
+          continue;
+        }
         box('dark',u,y,.035,1.24,1.61,.07);
         [-1,1].forEach(function(s){box('cream',u+s*.68,y,.12,.16,1.88,.25);});
         if(row===0&&col%2===0){
@@ -108,14 +128,22 @@
         }
         // Periodic projecting timber balconies with an open lattice (no opaque
         // box pretending to be a balcony); all remain above the walkable lane.
-        if(row===1&&col%3===1&&len>12){
+        if(row===1&&col%3===1&&len>12&&y-sill>3.24){
           box('wood',u,y-.93,.48,2,.18,1.08);
           for(var rail=-.84;rail<=.85;rail+=.21)box('wood',u+rail,y-.43,.99,.065,.82,.065);
           box('wood',u,y-.03,.99,1.9,.09,.09);box('wood',u,y-.82,.99,1.9,.09,.09);
           [-1,1].forEach(function(s){box('wood',u+s*.91,y-.43,.56,.09,.85,.94);box('cream',u+s*.65,y-1.2,.19,.16,.42,.48);});
         }
       }
-      if(visible(0,1.6)){
+      if(entryFits&&visible(0,1.6+floor)&&b.kit){
+        var entrance=at(0,0,.025);
+        b.kit.add('ArchedDoor',entrance.x,o.min.y+floor,entrance.z,turn);
+        if(len>10){
+          var light=at(1.72,2.96+floor,.48);
+          b.kit.add('BrassLantern',light.x,o.min.y+light.y,light.z,turn,.83);
+          box('wood',1.72,3.48+floor,.26,.13,.12,.66);
+        }
+      }else if(entryFits&&floor<.05&&visible(0,1.6)){
         box('dark',0,1.4,.055,2.02,2.8,.11);box('wood',0,1.36,.13,1.82,2.7,.15);
         for(var slat=-.8;slat<.9;slat+=.2)box('foot',slat,1.36,.215,.025,2.60,.025);
         [-.84,.84].forEach(function(s){box('cream',s*1.28,1.42,.18,.22,2.84,.37);});
@@ -134,9 +162,12 @@
     if(o.variant===1){
       var radius=Math.min(w,d)*.27;
       b.add(cylinder(),'cream',x,h+1,z,radius+.20,.70,radius+.20);
-      b.add(geo('dome',function(){return new T.SphereGeometry(1,40,20,0,PI*2,0,PI/2);}), 'teal',x,h+1.35,z,radius,radius*.82,radius);
-      b.add(ring(),'bronze',x,h+1.34,z,radius,radius,radius,PI/2);
-      b.add(cylinder(),'bronze',x,h+1.55+radius*.82,z,.045,.5,.045);b.add(ball(),'bronze',x,h+1.82+radius*.82,z,.13,.17,.13);
+      if(b.kit)b.kit.add('CopperDome',x,o.min.y+h+1.34,z,0,radius);
+      else{
+        b.add(geo('dome',function(){return new T.SphereGeometry(1,40,20,0,PI*2,0,PI/2);}), 'teal',x,h+1.35,z,radius,radius*.82,radius);
+        b.add(ring(),'bronze',x,h+1.34,z,radius,radius,radius,PI/2);
+        b.add(cylinder(),'bronze',x,h+1.55+radius*.82,z,.045,.5,.045);b.add(ball(),'bronze',x,h+1.82+radius*.82,z,.13,.17,.13);
+      }
     }else{
       b.box('facade',x+w*.2,h+1.15,z,3,1.8,3.4);b.box('cream',x+w*.2,h+2.1,z,3.3,.2,3.7);
       for(var beam=-1;beam<=1;beam++)b.box('wood',x+w*.2+beam*.85,h+1.85,z+1.9,.12,.16,.9);
@@ -183,7 +214,9 @@
     var T=root.THREE;
     map.props.forEach(function(p){b.offsetY=p.y||0;if(p.type==='cart')cart(b,p);else{barrel(b,p.x-.35,0,p.z,.8);barrel(b,p.x+.4,0,p.z+.38,.75);pot(b,p.x+.15,.91,p.z+.05,.38,true);}b.offsetY=0;});
     map.awnings.forEach(function(a){
-      awning(b,a.x,a.y,a.z,a.w,a.d,a.turn);[-1,1].forEach(function(x){[-1,1].forEach(function(z){b.box('wood',a.x+x*a.w/2,(a.y+a.floor)/2,a.z+z*a.d/2,.15,a.y-a.floor,.15);});});
+      if(b.kit)b.kit.add('SunSail',a.x,a.y,a.z,a.turn,a.w,3.44,a.d);
+      else awning(b,a.x,a.y,a.z,a.w,a.d,a.turn);
+      [-1,1].forEach(function(x){[-1,1].forEach(function(z){b.box('wood',a.x+x*a.w/2,(a.y+a.floor)/2,a.z+z*a.d/2,.15,a.y-a.floor,.15);});});
       lantern(b,a.x-a.w/2+.45,a.y-.9,a.z,.62);
     });
     // The upper tunnel has ribbed vaults, timber ceiling beams and skylight gaps.
@@ -195,7 +228,7 @@
       b.add(rib,'cream',-54,6.13,z-.14);
     });
     // Lower tunnel stays visibly lower, with a low lintel and recessed lamps.
-    for(var x=-34;x<=-18;x+=8){b.box('wood',x,3.56,5,.22,.2,8.4);lantern(b,x,2.6,1.75,.5);}
+    for(var x=-34;x<=-18;x+=8){b.box('wood',x,3.56,5,.22,.2,8.4);if(b.kit)b.kit.add('BrassLantern',x,3.06,1.75,0,.81);else lantern(b,x,2.6,1.75,.5);}
     // The catwalk is a usable bridge. Side fascia and supports remain outside
     // the walkable opening; there is no decorative floor stacked on its deck.
     b.box('tile',9.5,2.96,-18.025,10.8,.20,.05);b.box('tile',23,2.96,-9.975,21.6,.20,.05);

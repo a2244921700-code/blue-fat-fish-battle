@@ -9,6 +9,7 @@ var ammoTypes={
  '338lapua':{name:'.338 Lapua Magnum',family:'狙击弹'}
 };
 var weapons={rifle:{name:'突击步枪',slot:'primary',ammo:'762x39',quality:1.4},
+ lmg:{name:'云鲸 LM60',slot:'primary',ammo:'556x45',quality:1.45},
  sniper:{name:'狙击步枪',slot:'primary',ammo:'338lapua',quality:1.6},
  pistol:{name:'手枪',slot:'secondary',ammo:'45acp',quality:1},
  fishpistol:{name:'鱼人手枪',slot:'secondary',ammo:'9x19',quality:1.1}};
